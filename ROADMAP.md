@@ -3,21 +3,23 @@
 The roadmap is deliberately narrow. Each phase must satisfy its exit criteria before scope expands.
 
 ## Phase 1 — Foundation
-**Status: In progress**
+**Status: Complete**
 
 Deliverables:
 - Public repository and core documentation.
 - Product vision and non-negotiable intent-preservation rules.
 - MVP scope and explicit exclusions.
-- High-level architecture boundaries.
-- Desktop framework and integration feasibility evaluation.
-- Technology stack decision backed by a small prototype.
+- High-level architecture and trust boundaries.
+- Tauri 2 + React + TypeScript + Vite + Rust foundation selected.
+- Desktop shell prototype with a compact floating-window configuration.
+- Global activation shortcut.
+- Typed draft input and explicit clipboard handoff.
+- Cross-platform CI build validation for Windows, macOS, and Linux.
+- Technology decisions and integration limitations documented.
 
-Exit criteria:
-- Product scope is unambiguous.
-- Initial supported operating systems and application targets are chosen.
-- Desktop shell and composer-insertion feasibility are demonstrated.
-- Stack decisions and trade-offs are documented.
+Phase 1 boundary:
+- The shell and transfer mechanism are foundation-level prototypes.
+- Prompt intelligence, voice input, target-specific composer detection, and direct insertion are not claimed as complete.
 
 ## Phase 2 — Intelligence
 **Status: Planned**
@@ -26,7 +28,7 @@ Deliverables:
 - Typed input pipeline.
 - Voice capture and transcription.
 - Intent and requirement extraction.
-- Ambiguity detection and clarification flow.
+- Ambiguity detection and clarification.
 - Structured prompt generation.
 - Technical wording refinement and redundancy removal.
 - Intent-fidelity validation and regression test set.
@@ -41,10 +43,10 @@ Exit criteria:
 
 Deliverables:
 - Curated application support list.
-- Application-specific composer detection.
+- Application-specific target and composer detection.
 - Safe text insertion.
 - Visible target confirmation and failure handling.
-- User review before insertion and user-controlled submission.
+- User review before transfer and user-controlled submission.
 
 Exit criteria:
 - Every supported target passes repeatable insertion tests.
@@ -54,15 +56,15 @@ Exit criteria:
 **Status: Planned**
 
 Deliverables:
-- Cross-platform reliability work.
+- Cross-platform reliability.
 - Accessibility and keyboard navigation.
 - Privacy and security review.
 - Performance and resource-use checks.
 - Error recovery and compatibility testing.
-- Clear onboarding and support documentation.
+- Onboarding and support documentation.
 
 Exit criteria:
-- Release candidate meets the documented acceptance criteria.
+- Release candidate meets documented acceptance criteria.
 
 ## Phase 5 — Release
 **Status: Planned**
