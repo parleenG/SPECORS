@@ -154,8 +154,7 @@ fn audio_spool_directory(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(directory)
 }
 
-#[tauri::command]
-fn spool_audio_segment(app: AppHandle, pcm_base64: String) -> Result<String, String> {
+fn write_spooled_audio_segment(app: &AppHandle, pcm_base64: String) -> Result<String, String> {
     if pcm_base64.len() > MAX_AUDIO_SEGMENT_BYTES {
         return Err("Audio segment exceeds the local spool limit.".into());
     }
@@ -169,7 +168,7 @@ fn spool_audio_segment(app: AppHandle, pcm_base64: String) -> Result<String, Str
         return Err("Audio segment has an invalid duration or sample format.".into());
     }
 
-    let directory = audio_spool_directory(&app)?;
+    let directory = audio_spool_directory(app)?;
     let mut pending_bytes = 0_u64;
     for entry in fs::read_dir(&directory)
         .map_err(|error| format!("Could not inspect local audio cache: {error}"))?
@@ -195,6 +194,15 @@ fn spool_audio_segment(app: AppHandle, pcm_base64: String) -> Result<String, Str
     fs::write(&path, bytes)
         .map_err(|error| format!("Could not save audio to the local cache: {error}"))?;
     Ok(spool_id)
+}
+
+#[tauri::command]
+async fn spool_audio_segment(app: AppHandle, pcm_base64: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        write_spooled_audio_segment(&app, pcm_base64)
+    })
+    .await
+    .map_err(|error| format!("Audio spool task failed: {error}"))?
 }
 
 #[tauri::command]
