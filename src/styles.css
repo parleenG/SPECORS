@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family="Segoe UI":wght@400;500;600;700;800&display=swap');
 
 :root {
   font-family: "Segoe UI", "SF Pro Display", system-ui, sans-serif;
@@ -41,7 +41,7 @@ button:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2p
 .brand { display: flex; align-items: center; gap: 11px; }
 .brand-symbol { width: 34px; height: 34px; border: 1px solid rgba(93, 224, 212, .55); border-radius: 11px; display: grid; place-items: center; background: rgba(44, 117, 117, .14); box-shadow: inset 0 0 18px rgba(75, 217, 205, .07); }
 .brand-symbol span { width: 12px; height: 12px; border: 2px solid var(--teal); border-radius: 4px 4px 7px 4px; transform: rotate(45deg); box-shadow: 0 0 12px rgba(88, 226, 213, .42); }
-.brand-name { font-family: Manrope, sans-serif; font-size: 12px; font-weight: 800; letter-spacing: .19em; }
+.brand-name { font-family: "Segoe UI", sans-serif; font-size: 12px; font-weight: 800; letter-spacing: .19em; }
 .brand-tag { margin-top: 3px; color: #728b92; font: 8px var(--mono); letter-spacing: .13em; }
 .topbar-right { display: flex; align-items: center; gap: 17px; }
 .build-label, .overline, .setup-kicker, .context-label, .input-panel-top label, .input-panel-top span, .global-footer, .visual-caption { font-family: var(--mono); letter-spacing: .11em; }
@@ -117,7 +117,7 @@ h1 em { color: var(--teal); font-style: normal; }
 .app-context { min-width: 205px; margin-bottom: 7px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 12px; background: rgba(16,30,39,.64); }
 .context-label { color: #779198; font-size: 8px; }
 .context-value { display: flex; align-items: center; gap: 9px; margin-top: 9px; }
-.context-mark { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: rgba(88,226,213,.1); color: var(--teal); font: 700 11px Manrope; }
+.context-mark { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: rgba(88,226,213,.1); color: var(--teal); font: 700 11px "Segoe UI"; }
 .context-value b { font-size: 12px; }
 .context-pending { margin-left: auto; color: #789096; font-size: 9px; }
 
