@@ -56,7 +56,6 @@ export default function App() {
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
   const [showSettings, setShowSettings] = useState(false);
-  const [demoStep, setDemoStep] = useState(0);
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const captureRef = useRef<MicrophoneCapture | null>(null);
@@ -96,15 +95,6 @@ export default function App() {
     setScreen("home");
   }
 
-  function previewVoice() {
-    if (captureRef.current || voiceState === "thinking") return;
-    const states: VoiceState[] = ["listening", "thinking", "review", "idle"];
-    const next = states[demoStep % states.length];
-    setVoiceState(next);
-    setDemoStep((value) => value + 1);
-    setNotice("Interface preview only. This control does not capture audio.");
-  }
-
   async function downloadVoiceModel() {
     if (!isTauri()) {
       setNotice("Offline voice model downloads are available in the installed desktop app.");
@@ -114,7 +104,8 @@ export default function App() {
     setNotice("Downloading the 78 MB multilingual voice model. This happens once.");
     try {
       await invoke("download_speech_model");
-      setSpeechModel({ installed: true, sizeBytes: 81_400_000 });
+      const status = await invoke<SpeechModelStatus>("speech_model_status");
+      setSpeechModel(status);
       setModelProgress(null);
       setNotice("Offline voice model ready. Microphone audio stays on this device.");
     } catch (error) {
@@ -270,7 +261,6 @@ export default function App() {
             <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "Stop recording and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
           </div>
           <div className="stage-caption"><span className="caption-line"/><span>{stateLabel}</span><span className="caption-line"/></div>
-          <button className="preview-link" onClick={previewVoice}>Preview interface states <Icon name="arrow" size={13}/></button>
           <div className="preview-disclaimer">Offline transcription · audio is processed on this device</div>
         </div>
 
