@@ -37,8 +37,10 @@ fn speech_model_status(app: AppHandle) -> Result<SpeechModelStatus, String> {
     let path = speech_model_path(&app)?;
     let metadata = fs::metadata(&path).ok();
     let size_bytes = metadata.map(|item| item.len());
+    let installed = size_bytes.is_some_and(|size| size > 50 * 1024 * 1024)
+        && verify_model_file(&path);
     Ok(SpeechModelStatus {
-        installed: size_bytes.is_some_and(|size| size > 50 * 1024 * 1024),
+        installed,
         size_bytes,
     })
 }
