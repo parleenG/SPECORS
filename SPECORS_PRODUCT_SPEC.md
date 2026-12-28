@@ -25,10 +25,10 @@ Typed input follows the same intent-preservation, review, and handoff rules.
 
 ## Activation and overlay
 
-- Global shortcut is configurable and works independently of wake-word mode.
+- Global shortcut currently uses Ctrl/Cmd + Shift + Space and works independently of wake-word mode. Runtime customization is not implemented yet.
 - "Hey Spec" is an optional local wake phrase. Wake-word detection must not stream audio to a cloud service.
-- Wake-word standby must have a visible, accessible microphone status and a clear off switch.
-- Activation immediately shows the compact overlay and begins capture automatically.
+- Wake-word standby must have a visible, accessible microphone status and a clear off switch. Wake-word detection is not implemented yet.
+- Global shortcut activation shows the main desktop window and begins capture automatically when microphone permission and the local speech model are ready. The compact native overlay remains future work.
 - Overlay states: standby, activating, listening, transcribing, engineering, clarification, review, inserting, fallback, error.
 - The overlay can expand into the full SPECORS workspace.
 - The overlay must be non-modal, draggable, keyboard accessible, and always-on-top while active.
@@ -102,6 +102,6 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 
 ## Current implementation boundary (2026-12-28)
 
-The repository currently contains the Tauri/React desktop foundation, typed deterministic intent extraction, a local Whisper transcription path, and clipboard handoff. The correction branch adds 30-second sequential transcription segments and removes the fixed 45-second browser capture timer.
+The repository currently contains the Tauri/React desktop foundation, typed deterministic intent extraction, a local Whisper transcription path, and clipboard handoff. The correction branch adds 30-second sequential transcription segments and removes the fixed 45-second browser capture timer. The global shortcut now emits an activation event that starts capture automatically, and local energy-based silence detection ends a spoken turn after approximately 1.4 seconds.
 
-The following remain future implementation work and must not be described as complete: wake-word detection, automatic activation-to-listening, silence-based end-of-turn detection, a native compact overlay, local semantic language-model rewriting, universal target detection/insertion, local TTS, and full cross-platform runtime validation.
+The following remain future implementation work and must not be described as complete: wake-word detection, a native compact overlay, local semantic language-model rewriting, universal target detection/insertion, local TTS, and full cross-platform runtime validation.
