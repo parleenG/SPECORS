@@ -37,6 +37,13 @@ pub fn insert_approved_text(
 
     let mut enigo = Enigo::new(&Settings::default())
         .map_err(|error| format!("Native text input is unavailable: {error}"))?;
+
+    // Enigo initialization may take time or interact with OS input services.
+    // Revalidate after initialization, as close as possible to the first keystroke.
+    if !verify_active_target_snapshot(snapshot) {
+        return Err("The active application or window changed before typing. Nothing was inserted. Return to the intended prompt box and activate SPECORS again.".into());
+    }
+
     enigo
         .text(&text)
         .map_err(|error| format!("Text insertion failed. The prompt remains available in SPECORS: {error}"))?;
