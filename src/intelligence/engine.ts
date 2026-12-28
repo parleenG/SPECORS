@@ -43,7 +43,7 @@ export interface PreparedPrompt {
   };
 }
 
-const EXCLUSION = /\b(do not|don't|dont|never|avoid|without|exclude|remove|no longer)\b/i;
+const EXCLUSION = /\b(do not|don't|dont|never|avoid|without|exclude|no longer)\b/i;
 const CONSTRAINT = /\b(keep|preserve|retain|must|only|exactly|at least|at most|use|using|don't change|do not change)\b/i;
 const CONTEXT = /\b(currently|currently uses|existing|already|for example|such as|because|context:|background:)\b/i;
 const ACTION = /\b(build|create|make|add|implement|fix|change|update|improve|refactor|remove|design|write|generate|convert|integrate|support|explain|analy[sz]e|help|turn|keep|preserve)\b/i;
