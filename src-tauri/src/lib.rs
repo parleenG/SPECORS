@@ -4,7 +4,8 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::PathBuf,
-    time::Duration,
+    sync::atomic::{AtomicU64, Ordering},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_positioner::{Position, WindowExt};
@@ -19,6 +20,9 @@ const SPEECH_MODEL_SHA256: &str =
 const MAX_AUDIO_SECONDS: usize = 45;
 const AUDIO_SAMPLE_RATE: usize = 16_000;
 const MAX_MODEL_BYTES: u64 = 100 * 1024 * 1024;
+const MAX_AUDIO_SEGMENT_BYTES: usize = 2_000_000;
+const MAX_PENDING_AUDIO_BYTES: u64 = 4 * 1024 * 1024;
+static AUDIO_SPOOL_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,6 +143,91 @@ fn download_model(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn audio_spool_directory(app: &AppHandle) -> Result<PathBuf, String> {
+    let directory = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| format!("Could not locate local audio cache: {error}"))?
+        .join("audio-spool");
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("Could not create local audio cache: {error}"))?;
+    Ok(directory)
+}
+
+#[tauri::command]
+fn spool_audio_segment(app: AppHandle, pcm_base64: String) -> Result<String, String> {
+    if pcm_base64.len() > MAX_AUDIO_SEGMENT_BYTES {
+        return Err("Audio segment exceeds the local spool limit.".into());
+    }
+    let bytes = BASE64
+        .decode(pcm_base64)
+        .map_err(|error| format!("Invalid audio payload: {error}"))?;
+    if bytes.len() % 2 != 0
+        || bytes.len() < 8_000
+        || bytes.len() > AUDIO_SAMPLE_RATE * MAX_AUDIO_SECONDS * 2
+    {
+        return Err("Audio segment has an invalid duration or sample format.".into());
+    }
+
+    let directory = audio_spool_directory(&app)?;
+    let mut pending_bytes = 0_u64;
+    for entry in fs::read_dir(&directory)
+        .map_err(|error| format!("Could not inspect local audio cache: {error}"))?
+    {
+        let entry = entry.map_err(|error| format!("Could not inspect audio cache entry: {error}"))?;
+        if entry.path().extension().is_some_and(|extension| extension == "pcm") {
+            pending_bytes = pending_bytes.saturating_add(
+                entry.metadata().map(|metadata| metadata.len()).unwrap_or(0),
+            );
+        }
+    }
+    if pending_bytes.saturating_add(bytes.len() as u64) > MAX_PENDING_AUDIO_BYTES {
+        return Err("Local transcription is behind. Capture has been paused to protect memory and disk space; try again after processing catches up.".into());
+    }
+
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("System clock is unavailable: {error}"))?
+        .as_nanos();
+    let sequence = AUDIO_SPOOL_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let spool_id = format!("{}-{}-{}", std::process::id(), timestamp, sequence);
+    let path = directory.join(format!("{spool_id}.pcm"));
+    fs::write(&path, bytes)
+        .map_err(|error| format!("Could not save audio to the local cache: {error}"))?;
+    Ok(spool_id)
+}
+
+#[tauri::command]
+async fn transcribe_spooled_audio(app: AppHandle, spool_id: String) -> Result<String, String> {
+    if spool_id.is_empty()
+        || !spool_id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-')
+    {
+        return Err("Invalid local audio segment identifier.".into());
+    }
+    let directory = audio_spool_directory(&app)?;
+    let path = directory.join(format!("{spool_id}.pcm"));
+    let model_path = speech_model_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = fs::read(&path)
+            .map_err(|error| format!("Could not read locally cached audio: {error}"))?;
+        let result = transcribe_pcm_bytes(&model_path, bytes);
+        let _ = fs::remove_file(&path);
+        result
+    })
+    .await
+    .map_err(|error| format!("Transcription task failed: {error}"))?
+}
+
+fn cleanup_audio_spool(app: &AppHandle) {
+    let Ok(directory) = audio_spool_directory(app) else { return; };
+    let Ok(entries) = fs::read_dir(directory) else { return; };
+    for entry in entries.flatten() {
+        if entry.path().extension().is_some_and(|extension| extension == "pcm") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 #[tauri::command]
 async fn transcribe_audio(app: AppHandle, pcm_base64: String) -> Result<String, String> {
     let model_path = speech_model_path(&app)?;
@@ -156,10 +245,13 @@ fn transcribe_pcm(model_path: &PathBuf, pcm_base64: &str) -> Result<String, Stri
     let bytes = BASE64
         .decode(pcm_base64)
         .map_err(|error| format!("Invalid audio payload: {error}"))?;
+    transcribe_pcm_bytes(model_path, bytes)
+}
+
+fn transcribe_pcm_bytes(model_path: &PathBuf, bytes: Vec<u8>) -> Result<String, String> {
     if bytes.len() % 2 != 0 {
         return Err("Audio payload is incomplete.".into());
     }
-
     let sample_count = bytes.len() / 2;
     if sample_count < 4_000 || sample_count > AUDIO_SAMPLE_RATE * MAX_AUDIO_SECONDS {
         return Err("Audio segment must contain between a quarter-second and 45 seconds.".into());
@@ -246,8 +338,9 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![speech_model_status, download_speech_model, transcribe_audio, desktop_target::verify_active_target_snapshot])
+        .invoke_handler(tauri::generate_handler![speech_model_status, download_speech_model, transcribe_audio, spool_audio_segment, transcribe_spooled_audio, desktop_target::verify_active_target_snapshot])
         .setup(|app| {
+            cleanup_audio_spool(app.handle());
             app.global_shortcut()
                 .register("CommandOrControl+Shift+Space")?;
             Ok(())
