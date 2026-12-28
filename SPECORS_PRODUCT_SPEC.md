@@ -62,7 +62,7 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 - Wake-word detection: local and optional.
 - Speech recognition: local, multilingual where supported, with chunked long-session processing.
 - Voice activity detection: local silence-based end-of-turn detection with configurable thresholds and a manual stop/cancel fallback.
-- Text-to-speech: local voice with configurable voice, rate, volume, and silent mode.
+- Text-to-speech: current implementation uses an installed local system voice through the desktop webview speech engine, with a silent-mode preference. Dedicated bundled voice selection and detailed voice controls remain future work.
 - Spoken status should be concise and interruptible.
 - The application must never imply that it is listening when the microphone is not active.
 
@@ -102,6 +102,6 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 
 ## Current implementation boundary (2026-12-28)
 
-The repository currently contains the Tauri/React desktop foundation, typed deterministic intent extraction, a local Whisper transcription path, and clipboard handoff. The correction branch adds 30-second sequential transcription segments and removes the fixed 45-second browser capture timer. The global shortcut now emits an activation event that starts capture automatically, and local energy-based silence detection ends a spoken turn after approximately 1.4 seconds.
+The repository currently contains the Tauri/React desktop foundation, typed deterministic intent extraction, a local Whisper transcription path, and clipboard handoff. The correction branch adds 30-second sequential transcription segments and removes the fixed 45-second browser capture timer. The global shortcut now emits an activation event that starts capture automatically, local energy-based silence detection ends a spoken turn after approximately 1.4 seconds, and optional spoken status feedback uses an installed local system voice.
 
 The following remain future implementation work and must not be described as complete: wake-word detection, a native compact overlay, local semantic language-model rewriting, universal target detection/insertion, local TTS, and full cross-platform runtime validation.
