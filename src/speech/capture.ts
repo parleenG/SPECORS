@@ -1,5 +1,5 @@
 const TARGET_RATE = 16_000;
-const MAX_CAPTURE_SECONDS = 45;
+const TRANSCRIPTION_CHUNK_SECONDS = 30;
 
 export function resampleTo16k(input: Float32Array, sourceRate: number): Int16Array {
   if (!Number.isFinite(sourceRate) || sourceRate <= 0) {
@@ -69,9 +69,7 @@ export class MicrophoneCapture {
 
       this.processor.onaudioprocess = (event) => {
         const input = event.inputBuffer.getChannelData(0);
-        const remaining = Math.max(0, Math.floor(this.context!.sampleRate * MAX_CAPTURE_SECONDS) - this.sampleCount);
-        if (remaining === 0) return;
-        const copy = new Float32Array(input.subarray(0, remaining));
+        const copy = new Float32Array(input);
         this.chunks.push(copy);
         this.sampleCount += copy.length;
       };
@@ -85,7 +83,7 @@ export class MicrophoneCapture {
     }
   }
 
-  async stop(): Promise<string> {
+  async stop(): Promise<string[]> {
     const sampleRate = this.context?.sampleRate ?? TARGET_RATE;
     this.dispose();
 
@@ -102,7 +100,15 @@ export class MicrophoneCapture {
       throw new Error("That recording was too short. Try speaking for a little longer.");
     }
 
-    return encodePcm16Base64(resampleTo16k(input, sampleRate));
+    const samples = resampleTo16k(input, sampleRate);
+    const chunkSize = TARGET_RATE * TRANSCRIPTION_CHUNK_SECONDS;
+    const encoded: string[] = [];
+    for (let offset = 0; offset < samples.length; offset += chunkSize) {
+      const segment = samples.subarray(offset, Math.min(offset + chunkSize, samples.length));
+      if (segment.length >= TARGET_RATE / 4) encoded.push(encodePcm16Base64(segment));
+    }
+    if (encoded.length === 0) throw new Error("No usable audio segments were captured.");
+    return encoded;
   }
 
   dispose(): void {
