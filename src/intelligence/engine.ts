@@ -117,7 +117,7 @@ function findClarifications(requirements: SourceRequirement[]): Clarification[] 
 
   for (const [left, right, message] of CONFLICT_PATTERNS) {
     const leftMatch = requirements.find((item) => left.test(item.text));
-    const rightMatch = requirements.find((item) => right.test(item.text));
+    const rightMatch = requirements.find((item) => item.id !== leftMatch?.id && right.test(item.text));
     if (leftMatch && rightMatch) {
       questions.push({
         id: `conflict-${questions.length + 1}`,
