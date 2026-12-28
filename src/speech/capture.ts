@@ -1,5 +1,7 @@
 const TARGET_RATE = 16_000;
 const TRANSCRIPTION_CHUNK_SECONDS = 30;
+const PAUSE_CONFIRMATION_MS = 1_200;
+const SPEECH_RMS_THRESHOLD = 0.012;
 
 export function resampleTo16k(input: Float32Array, sourceRate: number): Int16Array {
   if (!Number.isFinite(sourceRate) || sourceRate <= 0) {
@@ -57,8 +59,13 @@ export class MicrophoneCapture {
   private chunks: Float32Array[] = [];
   private sampleCount = 0;
   private disposed = false;
+  private speechDetected = false;
+  private quietSamples = 0;
+  private turnCompleteFired = false;
+  private onTurnComplete: (() => void) | null = null;
 
-  async start(_onTurnComplete?: () => void): Promise<void> {
+  async start(onTurnComplete?: () => void): Promise<void> {
+    this.onTurnComplete = onTurnComplete ?? null;
     if (this.disposed) throw new Error("This microphone session has already ended.");
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone capture is unavailable in this desktop environment.");
@@ -88,6 +95,20 @@ export class MicrophoneCapture {
         const copy = new Float32Array(input);
         this.chunks.push(copy);
         this.sampleCount += copy.length;
+
+        let energy = 0;
+        for (let index = 0; index < input.length; index += 1) energy += input[index] * input[index];
+        const rms = Math.sqrt(energy / Math.max(1, input.length));
+        if (rms >= SPEECH_RMS_THRESHOLD) {
+          this.speechDetected = true;
+          this.quietSamples = 0;
+        } else if (this.speechDetected && !this.turnCompleteFired) {
+          this.quietSamples += input.length;
+          if (this.quietSamples >= this.context!.sampleRate * PAUSE_CONFIRMATION_MS / 1000) {
+            this.turnCompleteFired = true;
+            this.onTurnComplete?.();
+          }
+        }
 
       };
 
@@ -139,5 +160,6 @@ export class MicrophoneCapture {
     this.mute = null;
     this.stream = null;
     this.context = null;
+    this.onTurnComplete = null;
   }
 }
