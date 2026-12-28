@@ -40,8 +40,10 @@ export class MicrophoneCapture {
   private mute: GainNode | null = null;
   private chunks: Float32Array[] = [];
   private sampleCount = 0;
+  private disposed = false;
 
   async start(): Promise<void> {
+    if (this.disposed) throw new Error("This microphone session has already ended.");
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone capture is unavailable in this desktop environment.");
     }
@@ -50,6 +52,12 @@ export class MicrophoneCapture {
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: false
     });
+
+    if (this.disposed) {
+      this.stream.getTracks().forEach((track) => track.stop());
+      this.stream = null;
+      throw new Error("Microphone capture was cancelled.");
+    }
 
     try {
       this.context = new AudioContext();
@@ -98,6 +106,7 @@ export class MicrophoneCapture {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.processor) {
       this.processor.onaudioprocess = null;
       this.processor.disconnect();
