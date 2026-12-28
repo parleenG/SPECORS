@@ -177,6 +177,7 @@ export default function App() {
         } else if (approval === "decline") {
           captureModeRef.current = "request";
           setVoiceState("idle");
+          voiceStateRef.current = "idle";
           setNotice("Of course. Keep speaking whenever you're ready.");
           void startCapture();
         } else {
@@ -238,15 +239,26 @@ export default function App() {
     const question = `Sir, may I type the prepared prompt into ${destination}? Say yes, you can, or say not yet to continue speaking.`;
     if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
       captureModeRef.current = "approval";
+      voiceStateRef.current = "confirming";
       void startCapture();
       return;
     }
     window.speechSynthesis.cancel();
+    const localVoice = window.speechSynthesis.getVoices().find((voice) => voice.localService);
+    if (!localVoice) {
+      captureModeRef.current = "approval";
+      voiceStateRef.current = "confirming";
+      setNotice("Local speech output is unavailable. Listening for your spoken approval.");
+      void startCapture();
+      return;
+    }
     const utterance = new SpeechSynthesisUtterance(question);
+    utterance.voice = localVoice;
     utterance.rate = 0.96;
     utterance.pitch = 0.92;
     utterance.onend = () => {
       captureModeRef.current = "approval";
+      voiceStateRef.current = "confirming";
       void startCapture();
     };
     window.speechSynthesis.speak(utterance);
