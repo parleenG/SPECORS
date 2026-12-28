@@ -1,3 +1,5 @@
+import captureWorkletUrl from "./capture-worklet.js?url";
+
 const TARGET_RATE = 16_000;
 const TRANSCRIPTION_CHUNK_SECONDS = 30;
 const PAUSE_CONFIRMATION_MS = 1_200;
@@ -89,7 +91,7 @@ export class MicrophoneCapture {
   private stream: MediaStream | null = null;
   private context: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
-  private processor: ScriptProcessorNode | null = null;
+  private processor: AudioWorkletNode | null = null;
   private mute: GainNode | null = null;
   private chunks: Float32Array[] = [];
   private sampleCount = 0;
@@ -127,30 +129,26 @@ export class MicrophoneCapture {
 
     try {
       this.context = new AudioContext();
+      await this.context.audioWorklet.addModule(captureWorkletUrl);
       await this.context.resume();
       this.sampleRate = this.context.sampleRate;
       this.pauseDetector = new PauseDetector(this.context.sampleRate);
       this.source = this.context.createMediaStreamSource(this.stream);
-      this.processor = this.context.createScriptProcessor(4096, 1, 1);
+      this.processor = new AudioWorkletNode(this.context, "specors-capture-processor", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 1,
+        channelCountMode: "explicit",
+        channelInterpretation: "speakers",
+      });
       this.mute = this.context.createGain();
       this.mute.gain.value = 0;
 
-      this.processor.onaudioprocess = (event) => {
+      this.processor.port.onmessage = (event: MessageEvent<Float32Array>) => {
         if (this.stopped || this.disposed) return;
-        const input = event.inputBuffer.getChannelData(0);
-        const segmentLimit = Math.floor(this.context!.sampleRate * TRANSCRIPTION_CHUNK_SECONDS);
-        let offset = 0;
-
-        while (offset < input.length) {
-          const available = segmentLimit - this.sampleCount;
-          const take = Math.min(available, input.length - offset);
-          this.chunks.push(new Float32Array(input.subarray(offset, offset + take)));
-          this.sampleCount += take;
-          offset += take;
-          if (this.sampleCount >= segmentLimit) this.flushSegment();
-        }
-
-        if (this.pauseDetector?.process(input)) this.onTurnComplete?.();
+        const input = event.data;
+        if (!(input instanceof Float32Array)) return;
+        this.processAudioSamples(input);
       };
 
       this.source.connect(this.processor);
@@ -173,6 +171,23 @@ export class MicrophoneCapture {
       throw new Error("That recording was too short. Try speaking for a little longer.");
     }
     return transcripts;
+  }
+
+  private processAudioSamples(input: Float32Array): void {
+    if (!this.context || this.stopped || this.disposed) return;
+    const segmentLimit = Math.floor(this.context.sampleRate * TRANSCRIPTION_CHUNK_SECONDS);
+    let offset = 0;
+
+    while (offset < input.length) {
+      const available = segmentLimit - this.sampleCount;
+      const take = Math.min(available, input.length - offset);
+      this.chunks.push(new Float32Array(input.subarray(offset, offset + take)));
+      this.sampleCount += take;
+      offset += take;
+      if (this.sampleCount >= segmentLimit) this.flushSegment();
+    }
+
+    if (this.pauseDetector?.process(input)) this.onTurnComplete?.();
   }
 
   private flushSegment(): void {
@@ -218,7 +233,8 @@ export class MicrophoneCapture {
 
   private disconnectGraph(): void {
     if (this.processor) {
-      this.processor.onaudioprocess = null;
+      this.processor.port.onmessage = null;
+      this.processor.port.close();
       this.processor.disconnect();
     }
     this.source?.disconnect();
