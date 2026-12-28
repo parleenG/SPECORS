@@ -105,13 +105,16 @@ export class MicrophoneCapture {
   private segmentIndex = 0;
   private sampleRate = TARGET_RATE;
   private resolveWorkletFlush: ((error?: Error) => void) | null = null;
+  private onCaptureError: ((error: Error) => void) | null = null;
 
   async start(
     onTurnComplete?: () => void,
     onSegment?: (pcmBase64: string, index: number) => Promise<string>,
+    onCaptureError?: (error: Error) => void,
   ): Promise<void> {
     this.onTurnComplete = onTurnComplete ?? null;
     this.onSegment = onSegment ?? null;
+    this.onCaptureError = onCaptureError ?? null;
     if (this.disposed) throw new Error("This microphone session has already ended.");
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone capture is unavailable in this desktop environment.");
@@ -144,6 +147,15 @@ export class MicrophoneCapture {
       });
       this.mute = this.context.createGain();
       this.mute.gain.value = 0;
+
+      this.processor.onprocessorerror = () => {
+        const error = new Error("The audio processor stopped unexpectedly. Restart voice capture to continue.");
+        const resolveFlush = this.resolveWorkletFlush;
+        this.resolveWorkletFlush = null;
+        resolveFlush?.(error);
+        this.onCaptureError?.(error);
+        this.dispose();
+      };
 
       this.processor.port.onmessage = (event: MessageEvent<Float32Array | { type: string }>) => {
         if (event.data instanceof Float32Array) {
@@ -263,6 +275,7 @@ export class MicrophoneCapture {
 
   private disconnectGraph(): void {
     if (this.processor) {
+      this.processor.onprocessorerror = null;
       this.processor.port.onmessage = null;
       this.processor.port.close();
       this.processor.disconnect();
@@ -291,5 +304,6 @@ export class MicrophoneCapture {
     this.resolveWorkletFlush = null;
     this.onTurnComplete = null;
     this.onSegment = null;
+    this.onCaptureError = null;
   }
 }
