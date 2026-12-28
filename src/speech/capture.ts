@@ -104,7 +104,7 @@ export class MicrophoneCapture {
   private pendingSegments = 0;
   private segmentIndex = 0;
   private sampleRate = TARGET_RATE;
-  private resolveWorkletFlush: (() => void) | null = null;
+  private resolveWorkletFlush: ((error?: Error) => void) | null = null;
 
   async start(
     onTurnComplete?: () => void,
@@ -182,8 +182,23 @@ export class MicrophoneCapture {
   private async flushWorkletBuffer(): Promise<void> {
     const processor = this.processor;
     if (!processor || this.disposed) return;
-    await new Promise<void>((resolve) => {
-      this.resolveWorkletFlush = resolve;
+    // A suspended AudioContext cannot run its AudioWorklet processor. Resume
+    // before requesting the final partial block, including after backpressure.
+    if (this.context?.state === "suspended") {
+      await this.context.resume();
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => {
+        this.resolveWorkletFlush = null;
+        reject(new Error("Audio capture could not flush its final samples. Please try again."));
+      }, 2_000);
+
+      this.resolveWorkletFlush = (error) => {
+        window.clearTimeout(timeout);
+        if (error) reject(error);
+        else resolve();
+      };
       processor.port.postMessage({ type: "flush" });
     });
   }
@@ -272,7 +287,7 @@ export class MicrophoneCapture {
     this.sampleCount = 0;
     this.transcriptions = [];
     this.pendingSegments = 0;
-    this.resolveWorkletFlush?.();
+    this.resolveWorkletFlush?.(new Error("Audio capture was cancelled."));
     this.resolveWorkletFlush = null;
     this.onTurnComplete = null;
     this.onSegment = null;
