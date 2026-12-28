@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 
@@ -15,7 +16,7 @@ const destinations: { name: Destination; detail: string; mark: string }[] = [
 
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
-  const paths: Record<string, React.ReactNode> = {
+  const paths: Record<string, ReactNode> = {
     mic: <><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></>,
     wave: <><path d="M3 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4"/></>,
     arrow: <><path d="M5 12h14m-6-6 6 6-6 6"/></>,
@@ -40,7 +41,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
 
 function Waveform({ variant = "bars" }: { variant?: "bars" | "dots" }) {
   if (variant === "dots") return <div className="dot-wave" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ animationDelay: `${(i % 6) * 70}ms` }} />)}</div>;
-  return <div className="bar-wave" aria-hidden="true">{Array.from({ length: 27 }, (_, i) => <i key={i} style={{ "--i": i } as React.CSSProperties} />)}</div>;
+  return <div className="bar-wave" aria-hidden="true">{Array.from({ length: 27 }, (_, i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</div>;
 }
 
 export default function App() {
