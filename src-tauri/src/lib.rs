@@ -145,6 +145,9 @@ async fn transcribe_audio(app: AppHandle, pcm_base64: String) -> Result<String, 
 }
 
 fn transcribe_pcm(model_path: &PathBuf, pcm_base64: &str) -> Result<String, String> {
+    if pcm_base64.len() > 2_000_000 {
+        return Err("Audio payload exceeds the 45-second recording limit.".into());
+    }
     let bytes = BASE64
         .decode(pcm_base64)
         .map_err(|error| format!("Invalid audio payload: {error}"))?;
