@@ -60,6 +60,11 @@ export default function App() {
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const captureRef = useRef<MicrophoneCapture | null>(null);
+  const speechModelRef = useRef(speechModel);
+  const voiceStateRef = useRef(voiceState);
+
+  useEffect(() => { speechModelRef.current = speechModel; }, [speechModel]);
+  useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
 
   useEffect(() => { localStorage.setItem("specors-destination", destination); }, [destination]);
 
@@ -156,11 +161,11 @@ export default function App() {
       setNotice("Live voice capture is available in the installed desktop app.");
       return;
     }
-    if (!speechModel.installed) {
+    if (!speechModelRef.current.installed) {
       setNotice("Install the offline voice model below before starting voice capture.");
       return;
     }
-    if (captureRef.current || voiceState === "thinking") return;
+    if (captureRef.current || voiceStateRef.current === "thinking") return;
 
     const capture = new MicrophoneCapture();
     captureRef.current = capture;
