@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_positioner::{Position, WindowExt};
 
 mod desktop_target;
+mod native_insertion;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 const SPEECH_MODEL_URL: &str =
@@ -349,7 +350,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![speech_model_status, download_speech_model, transcribe_audio, spool_audio_segment, transcribe_spooled_audio, desktop_target::verify_active_target_snapshot])
+        .invoke_handler(tauri::generate_handler![speech_model_status, download_speech_model, transcribe_audio, spool_audio_segment, transcribe_spooled_audio, desktop_target::verify_active_target_snapshot, native_insertion::insert_approved_text])
         .setup(|app| {
             cleanup_audio_spool(app.handle());
             app.global_shortcut()
