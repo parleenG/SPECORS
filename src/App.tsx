@@ -77,14 +77,24 @@ export default function App() {
     setNotice(next === "idle" ? "Preview ended. Microphone capture will be added in Phase 2." : "This is an interface preview only. Live microphone capture is not connected yet.");
   }
 
-  async function copyRequest() {
+  function prepareDraft() {
     if (!draft.trim()) {
-      setNotice("Write a request first, then you can copy it.");
+      setNotice("Write a request first, then prepare it.");
+      return;
+    }
+    const result = preparePrompt(draft);
+    setPreparedPrompt(result);
+    setNotice(result.analysis.clarifications.length ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
+  }
+
+  async function copyRequest() {
+    if (!preparedPrompt || !preparedPrompt.fidelity.passed || !preparedPrompt.analysis.isActionable) {
+      setNotice("Prepare a clear request and resolve its clarifications before copying.");
       return;
     }
     try {
-      if (isTauri()) await writeText(draft);
-      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(draft);
+      if (isTauri()) await writeText(preparedPrompt.prompt);
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(preparedPrompt.prompt);
       else throw new Error("Clipboard unavailable");
       setNotice("Prepared prompt copied. Review it in your coding app before submitting.");
     } catch {
