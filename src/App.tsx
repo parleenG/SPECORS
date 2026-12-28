@@ -254,10 +254,10 @@ export default function App() {
           <div className="floating-pill">
             <div className="pill-leading"><span className="pill-status"/><span className="pill-brand">SPECORS</span></div>
             <div className="pill-center">
-              {voiceState === "idle" ? <><span className="pill-hint">Hold your shortcut to talk</span><Waveform variant="dots"/></> :
+              {voiceState === "idle" ? <><span className="pill-hint">Tap the mic to talk</span><Waveform variant="dots"/></> :
                 voiceState === "listening" ? <><span className="pill-hint accent-text">Listening to your idea</span><Waveform variant="bars"/></> :
-                voiceState === "thinking" ? <><span className="pill-hint accent-text">Making sense of it</span><span className="thinking-dots"><i/><i/><i/></span></> :
-                <><span className="pill-hint accent-text">Request captured</span><Icon name="check" size={17}/></>}
+                voiceState === "thinking" ? <><span className="pill-hint accent-text">Transcribing locally</span><span className="thinking-dots"><i/><i/><i/></span></> :
+                <><span className="pill-hint accent-text">Transcript ready</span><Icon name="check" size={17}/></>}
             </div>
             <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "Stop recording and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
           </div>
