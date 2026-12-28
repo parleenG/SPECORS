@@ -31,6 +31,26 @@ describe("analyzeIntent", () => {
     expect(result.requirements).toHaveLength(0);
     expect(result.isActionable).toBe(false);
   });
+  
+  it("asks for the target when a long request starts with an unresolved pronoun", () => {
+    const result = analyzeIntent("Update it to use React.");
+    expect(result.clarifications.some((item) => item.reason === "ambiguous-reference")).toBe(true);
+  });
+
+  it("resolves a pronoun when exactly one earlier concrete requirement supplies context", () => {
+    const result = analyzeIntent("Create a dashboard. Make it responsive.");
+    expect(result.clarifications.some((item) => item.reason === "ambiguous-reference")).toBe(false);
+  });
+
+  it("asks when multiple earlier requirements could be the pronoun target", () => {
+    const result = analyzeIntent("Create a dashboard. Add a settings page. Make it responsive.");
+    expect(result.clarifications.some((item) => item.reason === "ambiguous-reference")).toBe(true);
+  });
+
+  it("does not mistake a demonstrative before a named noun for an unresolved reference", () => {
+    const result = analyzeIntent("Create this settings page with keyboard navigation.");
+    expect(result.clarifications.some((item) => item.reason === "ambiguous-reference")).toBe(false);
+  });
 });
 
 describe("preparePrompt", () => {
