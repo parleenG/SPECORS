@@ -1,0 +1,169 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap");
+
+:root {
+  font-family: "Manrope", "Segoe UI", sans-serif;
+  color: #eef1e9;
+  background: #111411;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --muted: #929a8e;
+  --line: rgba(226, 234, 218, .12);
+  --accent: #b6d69a;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-width: 340px;
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 90% 0%, rgba(116, 145, 89, .13), transparent 42%),
+    #111411;
+}
+
+button, textarea { font: inherit; }
+
+.shell {
+  width: min(100%, 680px);
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 25px 30px 22px;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar, .brand-lockup, .composer-heading, .composer-footer, .bottom > div:last-of-type {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.topbar { min-height: 46px; }
+
+.brand-lockup { justify-content: flex-start; gap: 11px; }
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(182, 214, 154, .48);
+  border-radius: 10px;
+  color: var(--accent);
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.brand-name { font-size: 12px; font-weight: 800; letter-spacing: .2em; }
+.brand-caption, .eyebrow, .composer-heading label, .composer-heading span, .phase-chip, .bottom > div:last-of-type, .bottom p {
+  font-family: "DM Mono", monospace;
+  letter-spacing: .09em;
+}
+.brand-caption { margin-top: 4px; color: #798174; font-size: 8px; }
+
+.phase-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 7px 10px;
+  color: #aeb6a7;
+  font-size: 8px;
+}
+.phase-chip span, .notice-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(182, 214, 154, .5);
+}
+
+.intro { padding: 58px 0 30px; }
+.eyebrow { color: var(--accent); font-size: 9px; }
+h1 {
+  margin: 15px 0 14px;
+  font-size: clamp(39px, 8vw, 57px);
+  line-height: 1.04;
+  letter-spacing: -.065em;
+  font-weight: 700;
+}
+h1 em { color: var(--accent); font-style: normal; }
+.intro p {
+  max-width: 430px;
+  margin: 0;
+  color: #a0a89a;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.composer {
+  border: 1px solid rgba(222, 234, 211, .16);
+  border-radius: 15px;
+  background: rgba(28, 33, 27, .88);
+  padding: 17px;
+  box-shadow: 0 18px 55px rgba(0, 0, 0, .16);
+}
+.composer-heading { padding-bottom: 12px; }
+.composer-heading label { color: #d7dfcf; font-size: 9px; }
+.composer-heading span { color: #778171; font-size: 9px; }
+textarea {
+  width: 100%;
+  min-height: 155px;
+  resize: vertical;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #eef1e9;
+  font-size: 13px;
+  line-height: 1.8;
+}
+textarea::placeholder { color: #687164; }
+.composer-footer {
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+  gap: 12px;
+}
+.privacy-note { color: #879080; font-size: 10px; }
+.lock { margin-right: 5px; color: var(--accent); }
+.transfer-button {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  border: 0;
+  border-radius: 9px;
+  padding: 10px 13px;
+  background: var(--accent);
+  color: #172015;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform .16s ease, opacity .16s ease;
+}
+.transfer-button:hover:not(:disabled) { transform: translateY(-1px); }
+.transfer-button:disabled { opacity: .4; cursor: not-allowed; }
+
+.notice {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #8e9886;
+  font-size: 10px;
+}
+.notice.success { color: #c3d8b1; }
+.notice-dot { width: 5px; height: 5px; background: #84927a; box-shadow: none; }
+
+.bottom { margin-top: auto; padding-top: 38px; }
+.bottom-line { height: 1px; background: var(--line); margin-bottom: 13px; }
+.bottom > div:last-of-type { color: #788171; font-size: 8px; }
+.bottom > div:last-of-type span:first-child { color: #c4cfba; font-weight: 500; }
+.bottom p { color: #626b5e; font-size: 8px; letter-spacing: .025em; line-height: 1.6; }
+
+@media (max-width: 460px) {
+  .shell { padding: 19px 18px; }
+  .phase-chip { font-size: 7px; padding: 6px 8px; }
+  .intro { padding-top: 48px; }
+}
