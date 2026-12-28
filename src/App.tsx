@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
 import { MicrophoneCapture } from "./speech/capture";
-import { classifyApprovalResponse } from "./speech/approval";
+import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
 
 type Screen = "welcome" | "setup" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
@@ -53,6 +53,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>(() => localStorage.getItem("specors-onboarded") === "yes" ? "home" : "welcome");
   const [destination, setDestination] = useState<Destination>((localStorage.getItem("specors-destination") as Destination) || "Cursor");
   const [draft, setDraft] = useState("");
+  const draftRef = useRef(draft);
   const [preparedPrompt, setPreparedPrompt] = useState<PreparedPrompt | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
@@ -68,6 +69,7 @@ export default function App() {
 
   useEffect(() => { speechModelRef.current = speechModel; }, [speechModel]);
   useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
+  useEffect(() => { draftRef.current = draft; }, [draft]);
 
   useEffect(() => { localStorage.setItem("specors-destination", destination); }, [destination]);
 
@@ -174,6 +176,12 @@ export default function App() {
           await copyRequest();
         } else if (approval === "decline") {
           captureModeRef.current = "request";
+          const additionalSpeech = stripApprovalControlPhrase(transcript);
+          if (additionalSpeech) {
+            const combinedDraft = [draftRef.current.trim(), additionalSpeech].filter(Boolean).join(" ");
+            draftRef.current = combinedDraft;
+            setDraft(combinedDraft);
+          }
           setVoiceState("idle");
           voiceStateRef.current = "idle";
           setNotice("Of course. Keep speaking whenever you're ready.");
@@ -184,8 +192,10 @@ export default function App() {
         }
         return;
       }
-      setDraft((current) => [current.trim(), transcript.trim()].filter(Boolean).join(current.trim() ? " " : ""));
-      const result = preparePrompt(transcript);
+      const combinedDraft = [draftRef.current.trim(), transcript].filter(Boolean).join(" ");
+      draftRef.current = combinedDraft;
+      setDraft(combinedDraft);
+      const result = preparePrompt(combinedDraft);
       setPreparedPrompt(result);
       if (result.analysis.clarifications.length > 0 || !result.analysis.isActionable || !result.fidelity.passed) {
         setVoiceState("review");
@@ -380,7 +390,7 @@ export default function App() {
         </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
-          <textarea id="idea" value={draft} onChange={(event) => { setDraft(event.target.value); setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
           <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={prepareDraft} disabled={!draft.trim()}>Prepare prompt <Icon name="arrow" size={15}/></button></div>
         </div>
         {preparedPrompt && <section className="input-panel prompt-review" aria-live="polite">
