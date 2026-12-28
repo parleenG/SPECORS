@@ -86,13 +86,15 @@ A generic clipboard write is not proof of direct composer insertion. If the acti
 
 The desktop shell captures the foreground target before showing the non-focusable overlay. The snapshot includes application identity, process identity, and a stable window identity where the operating system provides one. When no stable window identity exists, matching requires an exact, non-empty window-title match as well as application and process identity.
 
-The snapshot is evidence for a later check, not proof that a text composer is focused. Immediately before any insertion attempt, the native adapter must:
+The snapshot is evidence for a later check, not proof that a text composer is focused. The current native insertion slice verifies the foreground application and window immediately before typing, but does not yet introspect the target application's internal editor field. The user must select the intended prompt composer before activating SPECORS. A future accessibility adapter may add composer-level verification.
+
+Immediately before any insertion attempt, the native adapter must:
 
 - confirm the snapshot still matches the foreground application and window;
 - confirm the target is not SPECORS itself;
-- establish that the intended composer is editable and focused, using a supported accessibility route where possible;
-- abort if focus, target identity, permissions, or composer state are uncertain;
-- insert text only after a fresh, explicit user approval;
+- require explicit user approval for the prepared prompt;
+- abort if focus, target identity, or native input permissions are uncertain;
+- type text only into the still-focused window;
 - never press Enter, click Send, or otherwise submit the prompt.
 
 ### 6.2 Platform adapters and capability reporting
