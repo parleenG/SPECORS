@@ -211,8 +211,8 @@ export default function App() {
             }
           } else {
             setVoiceState("review");
-            setNotice("No external target was captured. Approval received; use Copy prepared prompt for the standalone handoff.");
-            speakStatus("No target window was detected. You can copy the prepared prompt from SPECORS.");
+            setNotice("No external target was captured. Copying the prepared prompt as the approved standalone handoff.");
+            await copyRequest();
           }
         } else if (approval === "decline") {
           captureModeRef.current = "request";
