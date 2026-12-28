@@ -98,6 +98,7 @@ export class MicrophoneCapture {
   private onTurnComplete: (() => void) | null = null;
   private onSegment: ((pcmBase64: string, index: number) => Promise<string>) | null = null;
   private transcriptions: Promise<string>[] = [];
+  private transcriptionChain: Promise<void> = Promise.resolve();
   private segmentIndex = 0;
   private sampleRate = TARGET_RATE;
 
@@ -192,7 +193,10 @@ export class MicrophoneCapture {
       this.transcriptions.push(Promise.reject(new Error("No local transcription handler is configured.")));
       return;
     }
-    const pending = this.onSegment(pcmBase64, index);
+    // Whisper model loading is CPU- and memory-intensive; serialize local jobs
+    // instead of starting several model instances when a user speaks for a long time.
+    const pending = this.transcriptionChain.then(() => this.onSegment!(pcmBase64, index));
+    this.transcriptionChain = pending.then(() => undefined, () => undefined);
     void pending.catch(() => undefined);
     this.transcriptions.push(pending);
   }
@@ -221,6 +225,7 @@ export class MicrophoneCapture {
     this.chunks = [];
     this.sampleCount = 0;
     this.transcriptions = [];
+    this.transcriptionChain = Promise.resolve();
     this.onTurnComplete = null;
     this.onSegment = null;
   }
