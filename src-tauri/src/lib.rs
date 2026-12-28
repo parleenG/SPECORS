@@ -113,6 +113,9 @@ fn download_model(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
         return Err("The downloaded model failed its SHA-256 integrity check.".into());
     }
 
+    if path.exists() {
+        fs::remove_file(path).map_err(|error| format!("Could not replace old speech model: {error}"))?;
+    }
     fs::rename(&partial, path).map_err(|error| format!("Could not install speech model: {error}"))?;
     let _ = app.emit("speech-model-progress", 100_u8);
     Ok(())
