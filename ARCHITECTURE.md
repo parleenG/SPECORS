@@ -76,11 +76,39 @@ The original request is the source of truth.
 Use a layered approach:
 
 1. Official application APIs or supported extension points.
-2. Operating-system accessibility APIs.
-3. Clipboard-assisted transfer as a compatible fallback.
-4. Controlled keyboard input only when the target is positively identified and the user explicitly confirms the action.
+2. Operating-system accessibility APIs to identify an editable composer where available.
+3. Clipboard-assisted transfer as a compatibility path.
+4. Controlled keyboard input only when the target is positively identified, focus is restored and revalidated, and the user explicitly confirms insertion.
 
-A generic clipboard write is not considered proof of direct composer insertion. If the active target cannot be verified, do not type or paste into it.
+A generic clipboard write is not proof of direct composer insertion. If the active target or editable composer cannot be verified, do not type or paste into it.
+
+### 6.1 Target snapshot and insertion gate
+
+The desktop shell captures the foreground target before showing the non-focusable overlay. The snapshot includes application identity, process identity, and a stable window identity where the operating system provides one. When no stable window identity exists, matching requires an exact, non-empty window-title match as well as application and process identity.
+
+The snapshot is evidence for a later check, not proof that a text composer is focused. Immediately before any insertion attempt, the native adapter must:
+
+- confirm the snapshot still matches the foreground application and window;
+- confirm the target is not SPECORS itself;
+- establish that the intended composer is editable and focused, using a supported accessibility route where possible;
+- abort if focus, target identity, permissions, or composer state are uncertain;
+- insert text only after a fresh, explicit user approval;
+- never press Enter, click Send, or otherwise submit the prompt.
+
+### 6.2 Platform adapters and capability reporting
+
+Expose one shared insertion interface, backed by platform-specific implementations. Each adapter reports its capability state rather than claiming universal support.
+
+- **Windows:** use supported native window and accessibility APIs; verify foreground identity immediately before insertion.
+- **macOS:** require the relevant Accessibility permission for controlled input. Tauri documents that a window already focused cannot simply be unfocused by changing its focusable flag, so the overlay must remain non-focusable from creation and runtime behavior must be verified.
+- **Linux:** distinguish X11 from Wayland. Keyboard simulation support and desktop security policies differ; Wayland support must be treated as experimental or unavailable unless the active portal/compositor path is verified.
+- **Fallback:** preserve the approved prompt in SPECORS and offer an explicit copy action. A clipboard fallback is not reported as successful direct insertion.
+
+Clipboard-assisted insertion must preserve and restore the user's previous clipboard contents where the platform permits. If restoration cannot be verified, disclose that limitation and avoid silently overwriting clipboard data.
+
+### 6.3 Current native insertion boundary
+
+No cross-app keyboard injection or focus restoration is implemented in this milestone. Do not add a generic input-simulation dependency and describe it as universal. Add platform adapters only with explicit permission handling, target revalidation, clipboard lifecycle tests, and OS-specific runtime validation.
 
 ## 7. Data flow and trust boundaries
 
