@@ -193,6 +193,7 @@ export default function App() {
       if (captureModeRef.current === "approval") {
         const approval = classifyApprovalResponse(transcript);
         if (approval === "approve") {
+          captureModeRef.current = "request";
           if (activeTarget && preparedPrompt && isTauri()) {
             try {
               await invoke("insert_approved_text", {
