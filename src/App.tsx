@@ -187,8 +187,14 @@ export default function App() {
           setNotice("Of course. Keep speaking whenever you're ready.");
           void startCapture();
         } else {
-          setVoiceState("review");
-          setNotice("I couldn't confidently understand that approval. Please choose Yes or Not yet.");
+          const combinedDraft = [draftRef.current.trim(), transcript].filter(Boolean).join(" ");
+          draftRef.current = combinedDraft;
+          setDraft(combinedDraft);
+          captureModeRef.current = "request";
+          setVoiceState("idle");
+          voiceStateRef.current = "idle";
+          setNotice("I didn't treat that as approval. I've kept what you said; continue whenever you're ready.");
+          void startCapture();
         }
         return;
       }
