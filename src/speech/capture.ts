@@ -1,5 +1,36 @@
 const TARGET_RATE = 16_000;
-const MAX_CAPTURE_SECONDS = 45;
+const TRANSCRIPTION_CHUNK_SECONDS = 30;
+const PAUSE_CONFIRMATION_MS = 1_200;
+const SPEECH_RMS_THRESHOLD = 0.012;
+
+export class PauseDetector {
+  private speechDetected = false;
+  private quietSamples = 0;
+  private fired = false;
+
+  constructor(
+    private readonly sampleRate: number,
+    private readonly threshold = SPEECH_RMS_THRESHOLD,
+    private readonly pauseMs = PAUSE_CONFIRMATION_MS,
+  ) {}
+
+  process(samples: Float32Array): boolean {
+    if (this.fired) return false;
+    let energy = 0;
+    for (let index = 0; index < samples.length; index += 1) energy += samples[index] * samples[index];
+    const rms = Math.sqrt(energy / Math.max(1, samples.length));
+    if (rms >= this.threshold) {
+      this.speechDetected = true;
+      this.quietSamples = 0;
+      return false;
+    }
+    if (!this.speechDetected) return false;
+    this.quietSamples += samples.length;
+    if (this.quietSamples < this.sampleRate * this.pauseMs / 1000) return false;
+    this.fired = true;
+    return true;
+  }
+}
 
 export function resampleTo16k(input: Float32Array, sourceRate: number): Int16Array {
   if (!Number.isFinite(sourceRate) || sourceRate <= 0) {
@@ -32,6 +63,22 @@ export function encodePcm16Base64(samples: Int16Array): string {
   return btoa(binary);
 }
 
+export function splitPcm16IntoBase64Segments(
+  samples: Int16Array,
+  maxSeconds = TRANSCRIPTION_CHUNK_SECONDS,
+): string[] {
+  if (!Number.isInteger(maxSeconds) || maxSeconds < 1) {
+    throw new Error("The transcription segment size must be a positive whole number of seconds.");
+  }
+  const chunkSize = TARGET_RATE * maxSeconds;
+  const encoded: string[] = [];
+  for (let offset = 0; offset < samples.length; offset += chunkSize) {
+    const segment = samples.subarray(offset, Math.min(offset + chunkSize, samples.length));
+    if (segment.length >= TARGET_RATE / 4) encoded.push(encodePcm16Base64(segment));
+  }
+  return encoded;
+}
+
 export class MicrophoneCapture {
   private stream: MediaStream | null = null;
   private context: AudioContext | null = null;
@@ -41,8 +88,11 @@ export class MicrophoneCapture {
   private chunks: Float32Array[] = [];
   private sampleCount = 0;
   private disposed = false;
+  private pauseDetector: PauseDetector | null = null;
+  private onTurnComplete: (() => void) | null = null;
 
-  async start(): Promise<void> {
+  async start(onTurnComplete?: () => void): Promise<void> {
+    this.onTurnComplete = onTurnComplete ?? null;
     if (this.disposed) throw new Error("This microphone session has already ended.");
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone capture is unavailable in this desktop environment.");
@@ -62,6 +112,7 @@ export class MicrophoneCapture {
     try {
       this.context = new AudioContext();
       await this.context.resume();
+      this.pauseDetector = new PauseDetector(this.context.sampleRate);
       this.source = this.context.createMediaStreamSource(this.stream);
       this.processor = this.context.createScriptProcessor(4096, 1, 1);
       this.mute = this.context.createGain();
@@ -69,11 +120,12 @@ export class MicrophoneCapture {
 
       this.processor.onaudioprocess = (event) => {
         const input = event.inputBuffer.getChannelData(0);
-        const remaining = Math.max(0, Math.floor(this.context!.sampleRate * MAX_CAPTURE_SECONDS) - this.sampleCount);
-        if (remaining === 0) return;
-        const copy = new Float32Array(input.subarray(0, remaining));
+        const copy = new Float32Array(input);
         this.chunks.push(copy);
         this.sampleCount += copy.length;
+
+        if (this.pauseDetector?.process(input)) this.onTurnComplete?.();
+
       };
 
       this.source.connect(this.processor);
@@ -85,7 +137,7 @@ export class MicrophoneCapture {
     }
   }
 
-  async stop(): Promise<string> {
+  async stop(): Promise<string[]> {
     const sampleRate = this.context?.sampleRate ?? TARGET_RATE;
     this.dispose();
 
@@ -102,7 +154,10 @@ export class MicrophoneCapture {
       throw new Error("That recording was too short. Try speaking for a little longer.");
     }
 
-    return encodePcm16Base64(resampleTo16k(input, sampleRate));
+    const samples = resampleTo16k(input, sampleRate);
+    const encoded = splitPcm16IntoBase64Segments(samples);
+    if (encoded.length === 0) throw new Error("No usable audio segments were captured.");
+    return encoded;
   }
 
   dispose(): void {
@@ -121,5 +176,7 @@ export class MicrophoneCapture {
     this.mute = null;
     this.stream = null;
     this.context = null;
+    this.onTurnComplete = null;
+    this.pauseDetector = null;
   }
 }

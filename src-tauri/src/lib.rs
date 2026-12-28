@@ -148,7 +148,7 @@ async fn transcribe_audio(app: AppHandle, pcm_base64: String) -> Result<String, 
 
 fn transcribe_pcm(model_path: &PathBuf, pcm_base64: &str) -> Result<String, String> {
     if pcm_base64.len() > 2_000_000 {
-        return Err("Audio payload exceeds the 45-second recording limit.".into());
+        return Err("Audio segment exceeds the per-request payload limit.".into());
     }
     let bytes = BASE64
         .decode(pcm_base64)
@@ -159,7 +159,7 @@ fn transcribe_pcm(model_path: &PathBuf, pcm_base64: &str) -> Result<String, Stri
 
     let sample_count = bytes.len() / 2;
     if sample_count < 4_000 || sample_count > AUDIO_SAMPLE_RATE * MAX_AUDIO_SECONDS {
-        return Err("Record between a quarter-second and 45 seconds of audio.".into());
+        return Err("Audio segment must contain between a quarter-second and 45 seconds.".into());
     }
     if !model_path.exists() {
         return Err("Install the offline voice model before transcribing.".into());
@@ -226,6 +226,7 @@ pub fn run() {
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.show();
                             let _ = window.set_focus();
+                            let _ = app.emit("specors-activate", ());
                         }
                     }
                 })

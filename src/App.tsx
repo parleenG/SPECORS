@@ -5,9 +5,10 @@ import { listen } from "@tauri-apps/api/event";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
 import { MicrophoneCapture } from "./speech/capture";
+import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
 
 type Screen = "welcome" | "setup" | "home";
-type VoiceState = "idle" | "listening" | "thinking" | "review";
+type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
 type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
 type SpeechModelStatus = { installed: boolean; sizeBytes: number | null };
 
@@ -52,15 +53,23 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>(() => localStorage.getItem("specors-onboarded") === "yes" ? "home" : "welcome");
   const [destination, setDestination] = useState<Destination>((localStorage.getItem("specors-destination") as Destination) || "Cursor");
   const [draft, setDraft] = useState("");
+  const draftRef = useRef(draft);
   const [preparedPrompt, setPreparedPrompt] = useState<PreparedPrompt | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
   const [showSettings, setShowSettings] = useState(false);
+  const [voiceFeedbackEnabled, setVoiceFeedbackEnabled] = useState(() => localStorage.getItem("specors-voice-feedback") !== "off");
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const captureRef = useRef<MicrophoneCapture | null>(null);
-  const captureTimeoutRef = useRef<number | null>(null);
+  const speechModelRef = useRef(speechModel);
+  const voiceStateRef = useRef(voiceState);
+  const captureModeRef = useRef<"request" | "approval">("request");
+
+  useEffect(() => { speechModelRef.current = speechModel; }, [speechModel]);
+  useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
+  useEffect(() => { draftRef.current = draft; }, [draft]);
 
   useEffect(() => { localStorage.setItem("specors-destination", destination); }, [destination]);
 
@@ -68,10 +77,18 @@ export default function App() {
     if (!isTauri()) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
+    let unlistenActivate: (() => void) | undefined;
 
     void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
       .then((stop) => { if (disposed) stop(); else unlisten = stop; })
       .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
+    void listen("specors-activate", () => {
+      if (!disposed) {
+        setScreen("home");
+        window.setTimeout(() => { void startCapture(); }, 120);
+      }
+    }).then((stop) => { if (disposed) stop(); else unlistenActivate = stop; })
+      .catch(() => { if (!disposed) setNotice("Desktop activation events are unavailable."); });
     void invoke<SpeechModelStatus>("speech_model_status")
       .then((status) => { if (!disposed) setSpeechModel(status); })
       .catch(() => { if (!disposed) setNotice("Offline voice model status is unavailable."); });
@@ -79,7 +96,7 @@ export default function App() {
     return () => {
       disposed = true;
       unlisten?.();
-      if (captureTimeoutRef.current !== null) window.clearTimeout(captureTimeoutRef.current);
+      unlistenActivate?.();
       captureRef.current?.dispose();
       captureRef.current = null;
     };
@@ -87,10 +104,26 @@ export default function App() {
 
   const stateLabel = useMemo(() => ({
     idle: "Ready when you are",
-    listening: "Listening locally · press to stop",
+    listening: "Listening locally · pauses never end your session",
     thinking: "Transcribing on this device",
+    confirming: "Waiting for your permission to insert",
     review: "Transcript ready · review before preparing",
   }[voiceState]), [voiceState]);
+
+  function speakStatus(message: string) {
+    if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const voices = window.speechSynthesis.getVoices();
+    const localVoice = voices.find((voice) => voice.localService && voice.lang.toLowerCase().startsWith(navigator.language.toLowerCase().split("-")[0]))
+      ?? voices.find((voice) => voice.localService);
+    if (!localVoice) return;
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.voice = localVoice;
+    utterance.rate = 0.96;
+    utterance.pitch = 0.92;
+    utterance.volume = 0.85;
+    window.speechSynthesis.speak(utterance);
+  }
 
   function finishSetup() {
     localStorage.setItem("specors-onboarded", "yes");
@@ -121,22 +154,64 @@ export default function App() {
   }
 
   async function stopCapture() {
-    if (captureTimeoutRef.current !== null) {
-      window.clearTimeout(captureTimeoutRef.current);
-      captureTimeoutRef.current = null;
-    }
     const capture = captureRef.current;
     if (!capture) return;
     captureRef.current = null;
     setVoiceState("thinking");
     setNotice("Transcribing locally. Your recording is not uploaded.");
     try {
-      const pcmBase64 = await capture.stop();
-      const transcript = await invoke<string>("transcribe_audio", { pcmBase64 });
-      setDraft((current) => [current.trim(), transcript.trim()].filter(Boolean).join(current.trim() ? " " : ""));
-      setPreparedPrompt(null);
-      setVoiceState("review");
-      setNotice("Transcript added to your draft. Review and edit it before preparing the prompt.");
+      const audioChunks = await capture.stop();
+      const transcriptParts: string[] = [];
+      for (let index = 0; index < audioChunks.length; index += 1) {
+        setNotice(`Transcribing locally · segment ${index + 1} of ${audioChunks.length}`);
+        transcriptParts.push(await invoke<string>("transcribe_audio", { pcmBase64: audioChunks[index] }));
+      }
+      const transcript = transcriptParts.join(" ").trim();
+      if (captureModeRef.current === "approval") {
+        const approval = classifyApprovalResponse(transcript);
+        if (approval === "approve") {
+          setVoiceState("review");
+          setNotice("Approval received. Direct app insertion is not implemented yet; using the standalone copy fallback.");
+          speakStatus("Approval received. Direct insertion is not available yet, so I will copy your prepared prompt for you.");
+          await copyRequest();
+        } else if (approval === "decline") {
+          captureModeRef.current = "request";
+          const additionalSpeech = stripApprovalControlPhrase(transcript);
+          if (additionalSpeech) {
+            const combinedDraft = [draftRef.current.trim(), additionalSpeech].filter(Boolean).join(" ");
+            draftRef.current = combinedDraft;
+            setDraft(combinedDraft);
+          }
+          setVoiceState("idle");
+          voiceStateRef.current = "idle";
+          setNotice("Of course. Keep speaking whenever you're ready.");
+          void startCapture();
+        } else {
+          const combinedDraft = [draftRef.current.trim(), transcript].filter(Boolean).join(" ");
+          draftRef.current = combinedDraft;
+          setDraft(combinedDraft);
+          captureModeRef.current = "request";
+          setVoiceState("idle");
+          voiceStateRef.current = "idle";
+          setNotice("I didn't treat that as approval. I've kept what you said; continue whenever you're ready.");
+          void startCapture();
+        }
+        return;
+      }
+      const combinedDraft = [draftRef.current.trim(), transcript].filter(Boolean).join(" ");
+      draftRef.current = combinedDraft;
+      setDraft(combinedDraft);
+      const result = preparePrompt(combinedDraft);
+      setPreparedPrompt(result);
+      if (result.analysis.clarifications.length > 0 || !result.analysis.isActionable || !result.fidelity.passed) {
+        setVoiceState("review");
+        setNotice("I need you to review a clarification before I can ask to insert this prompt.");
+        speakStatus("I need one clarification before this prompt is ready. Please review the overlay.");
+      } else {
+        setVoiceState("confirming");
+        setNotice(`Prompt prepared. Asking permission to use the copy fallback for ${destination}.`);
+        askForApproval();
+      }
     } catch (error) {
       setVoiceState("idle");
       setNotice(typeof error === "string" ? error : "Transcription failed. Your typed draft has been preserved.");
@@ -148,30 +223,59 @@ export default function App() {
       setNotice("Live voice capture is available in the installed desktop app.");
       return;
     }
-    if (!speechModel.installed) {
-      setNotice("Install the offline voice model below before starting voice capture.");
+    if (!speechModelRef.current.installed) {      setNotice("Install the offline voice model below before starting voice capture.");
       return;
     }
-    if (captureRef.current || voiceState === "thinking") return;
+    if (captureRef.current || voiceStateRef.current === "thinking") return;
 
     const capture = new MicrophoneCapture();
     captureRef.current = capture;
     setNotice("Waiting for microphone permission…");
     try {
-      await capture.start();
+      await capture.start(() => {
+        if (captureRef.current === capture) void stopCapture();
+      });
       if (captureRef.current !== capture) {
         capture.dispose();
         return;
       }
       setVoiceState("listening");
-      setNotice("Listening on this device. Press the microphone again to finish.");
-      captureTimeoutRef.current = window.setTimeout(() => { void stopCapture(); }, 45_000);
+      setNotice("Listening locally. Take your time; I'll ask before preparing the handoff.");
     } catch (error) {
       capture.dispose();
       if (captureRef.current === capture) captureRef.current = null;
       setVoiceState("idle");
       setNotice(error instanceof Error ? error.message : "Microphone access was not available.");
     }
+  }
+
+  function askForApproval() {
+    const question = `Sir, direct typing into ${destination} is not available in this build yet. May I copy the prepared prompt for you? Say yes, or say not yet to continue speaking.`;
+    if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      captureModeRef.current = "approval";
+      voiceStateRef.current = "confirming";
+      void startCapture();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const localVoice = window.speechSynthesis.getVoices().find((voice) => voice.localService);
+    if (!localVoice) {
+      captureModeRef.current = "approval";
+      voiceStateRef.current = "confirming";
+      setNotice("Local speech output is unavailable. Listening for your spoken approval.");
+      void startCapture();
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(question);
+    utterance.voice = localVoice;
+    utterance.rate = 0.96;
+    utterance.pitch = 0.92;
+    utterance.onend = () => {
+      captureModeRef.current = "approval";
+      voiceStateRef.current = "confirming";
+      void startCapture();
+    };
+    window.speechSynthesis.speak(utterance);
   }
 
   function toggleCapture() {
@@ -186,7 +290,9 @@ export default function App() {
     }
     const result = preparePrompt(draft);
     setPreparedPrompt(result);
-    setNotice(result.analysis.clarifications.length ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
+    const needsClarification = result.analysis.clarifications.length > 0;
+    setNotice(needsClarification ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
+    speakStatus(needsClarification ? "One detail needs your attention. Please review the clarification." : "Your prompt is ready for review.");
   }
 
   async function copyRequest() {
@@ -199,6 +305,7 @@ export default function App() {
       else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(preparedPrompt.prompt);
       else throw new Error("Clipboard unavailable");
       setNotice("Prepared prompt copied. Review it in your coding app before submitting.");
+      speakStatus("Your prompt has been copied. Paste it into your coding app, review it, then press send when ready.");
     } catch {
       setNotice("Couldn't access the clipboard. Your request is still safe in this window.");
     }
@@ -265,15 +372,16 @@ export default function App() {
           <div className="floating-pill">
             <div className="pill-leading"><span className="pill-status"/><span className="pill-brand">SPECORS</span></div>
             <div className="pill-center">
-              {voiceState === "idle" ? <><span className="pill-hint">Tap the mic to talk</span><Waveform variant="dots"/></> :
+              {voiceState === "idle" ? <><span className="pill-hint">Start speaking</span><Waveform variant="dots"/></> :
                 voiceState === "listening" ? <><span className="pill-hint accent-text">Listening to your idea</span><Waveform variant="bars"/></> :
                 voiceState === "thinking" ? <><span className="pill-hint accent-text">Transcribing locally</span><span className="thinking-dots"><i/><i/><i/></span></> :
+                voiceState === "confirming" ? <><span className="pill-hint accent-text">May I copy it for you?</span><Icon name="check" size={17}/></> :
                 <><span className="pill-hint accent-text">Transcript ready</span><Icon name="check" size={17}/></>}
             </div>
-            <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "Stop recording and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
+            <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "End capture and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
           </div>
           <div className="stage-caption"><span className="caption-line"/><span>{stateLabel}</span><span className="caption-line"/></div>
-          <div className="preview-disclaimer">Offline transcription · audio is processed on this device</div>
+          <div className="preview-disclaimer">Offline transcription · a short pause asks for approval; it never submits</div>
         </div>
 
         {isTauri() && <div className="speech-model-panel">
@@ -288,7 +396,7 @@ export default function App() {
         </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
-          <textarea id="idea" value={draft} onChange={(event) => { setDraft(event.target.value); setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
           <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={prepareDraft} disabled={!draft.trim()}>Prepare prompt <Icon name="arrow" size={15}/></button></div>
         </div>
         {preparedPrompt && <section className="input-panel prompt-review" aria-live="polite">
@@ -311,9 +419,10 @@ export default function App() {
           <div className="modal-heading"><div><div className="setup-kicker">YOUR WORKSPACE</div><h2 id="settings-title">Preferences</h2></div><button className="icon-button" aria-label="Close preferences" onClick={() => setShowSettings(false)}><Icon name="close"/></button></div>
           <label className="setting-label" htmlFor="preferred-app">Preferred coding app</label>
           <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
+          <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
-          <div className="setting-row"><span><b>Voice capture</b><small>Microphone integration is not active yet.</small></span><span className="setting-state muted">Phase 2</span></div>
-          <div className="setting-row"><span><b>Prompt engineering</b><small>Intent-preserving refinement engine.</small></span><span className="setting-state muted">Phase 2</span></div>
+          <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; pauses never end the session.</small></span><span className="setting-state">ACTIVE</span></div>
+          <div className="setting-row"><span><b>Prompt engineering</b><small>Current engine is deterministic; local semantic model is still pending.</small></span><span className="setting-state muted">IN PROGRESS</span></div>
           <button className="primary-button modal-done" onClick={() => setShowSettings(false)}>Done <Icon name="check" size={16}/></button>
         </section>
       </div>}

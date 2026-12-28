@@ -81,9 +81,9 @@ function classify(text: string, index: number): RequirementKind {
 }
 
 function hasConcreteSubject(text: string): boolean {
-  const words = text.toLocaleLowerCase().match(/[\\p{L}\\p{N}]+/gu) ?? [];
+  const words = text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.length >= 3
-    && !/^(it|this|that|they|them)\\b/i.test(text)
+    && !/^(it|this|that|they|them)\b/i.test(text)
     && !/^(please\\s+)?(help|fix|update|change|improve|make|do)\\s+(me|it|this|that)\\b/i.test(text);
 }
 
