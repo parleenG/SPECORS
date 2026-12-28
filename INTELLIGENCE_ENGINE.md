@@ -35,11 +35,12 @@ Pipeline:
 
 ## Next Phase 2 work
 
-- Add a typed refinement-provider interface with explicit local/cloud processing modes.
-- Add user-visible disclosure and consent before any external inference.
-- Build a requirement-level provenance map for every refined sentence.
-- Add adversarial regression cases for omissions, scope expansion, contradictory constraints, and ambiguous references.
-- Evaluate optional local inference only after the deterministic safeguards are established.
+- Add a typed, provider-independent refinement interface with explicit local/cloud processing modes.
+- Require provider-specific cloud consent before invoking any cloud provider; this is enforced in the orchestration boundary.
+- Require every output sentence to map to exactly one source requirement ID and match its source wording exactly.
+- Reject missing requirements, duplicated provenance, unsupported additions, and requests that still need clarification.
+- Keep semantic paraphrasing disabled until a separate semantic verifier is available and tested.
+- Add adversarial regression cases for omissions, scope expansion, provider-consent mismatch, and ambiguous requests.
 
 ## Verification
 
