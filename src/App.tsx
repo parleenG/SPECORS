@@ -78,7 +78,7 @@ export default function App() {
     void emitTo("overlay", "specors-overlay-state", {
       voiceState,
       notice,
-      targetName: activeTarget?.appName || activeTarget?.appId || destination
+      targetName: activeTarget?.appName || activeTarget?.appId || null
     }).catch(() => {
       // The overlay can be unavailable during startup or after dismissal.
     });
