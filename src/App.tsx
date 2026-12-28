@@ -193,7 +193,7 @@ export default function App() {
         speakStatus("I need one clarification before this prompt is ready. Please review the overlay.");
       } else {
         setVoiceState("confirming");
-        setNotice(`Prompt prepared. Asking permission to type it into ${destination}.`);
+        setNotice(`Prompt prepared. Asking permission to use the copy fallback for ${destination}.`);
         askForApproval();
       }
     } catch (error) {
@@ -234,7 +234,7 @@ export default function App() {
   }
 
   function askForApproval() {
-    const question = `Sir, may I type the prepared prompt into ${destination}? Say yes, you can, or say not yet to continue speaking.`;
+    const question = `Sir, direct typing into ${destination} is not available in this build yet. May I copy the prepared prompt for you? Say yes, or say not yet to continue speaking.`;
     if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
       captureModeRef.current = "approval";
       voiceStateRef.current = "confirming";
@@ -359,7 +359,7 @@ export default function App() {
               {voiceState === "idle" ? <><span className="pill-hint">Start speaking</span><Waveform variant="dots"/></> :
                 voiceState === "listening" ? <><span className="pill-hint accent-text">Listening to your idea</span><Waveform variant="bars"/></> :
                 voiceState === "thinking" ? <><span className="pill-hint accent-text">Transcribing locally</span><span className="thinking-dots"><i/><i/><i/></span></> :
-                voiceState === "confirming" ? <><span className="pill-hint accent-text">May I type it into {destination}?</span><Icon name="check" size={17}/></> :
+                voiceState === "confirming" ? <><span className="pill-hint accent-text">May I copy it for you?</span><Icon name="check" size={17}/></> :
                 <><span className="pill-hint accent-text">Transcript ready</span><Icon name="check" size={17}/></>}
             </div>
             <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "End capture and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
