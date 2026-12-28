@@ -197,16 +197,16 @@ fn transcribe_pcm(model_path: &PathBuf, pcm_base64: &str) -> Result<String, Stri
     state
         .full(params, &samples)
         .map_err(|error| format!("Transcription failed: {error}"))?;
-    let count = state
-        .full_n_segments()
-        .map_err(|error| format!("Could not read transcription: {error}"))?;
+    let count = state.full_n_segments();
     let mut transcript = String::new();
     for index in 0..count {
-        transcript.push_str(
-            &state
-                .full_get_segment_text(index)
-                .map_err(|error| format!("Could not read transcript segment: {error}"))?,
-        );
+        let segment = state
+            .get_segment(index)
+            .ok_or_else(|| format!("Could not read transcript segment {index}"))?;
+        let text = segment
+            .to_str()
+            .map_err(|error| format!("Could not decode transcript segment {index}: {error}"))?;
+        transcript.push_str(text);
     }
 
     let transcript = transcript.trim().to_string();
