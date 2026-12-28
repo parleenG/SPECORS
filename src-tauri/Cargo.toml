@@ -1,0 +1,18 @@
+[package]
+name = "specors"
+version = "0.1.0"
+description = "Intent-preserving input companion for vibe-coding tools"
+authors = ["SPECORS Contributors"]
+edition = "2021"
+
+[lib]
+name = "specors_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-global-shortcut = "2"
