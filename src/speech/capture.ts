@@ -2,6 +2,7 @@ const TARGET_RATE = 16_000;
 const TRANSCRIPTION_CHUNK_SECONDS = 30;
 const PAUSE_CONFIRMATION_MS = 1_200;
 const SPEECH_RMS_THRESHOLD = 0.012;
+const MAX_PENDING_TRANSCRIPTION_SEGMENTS = 2;
 
 export class PauseDetector {
   private speechDetected = false;
@@ -98,7 +99,7 @@ export class MicrophoneCapture {
   private onTurnComplete: (() => void) | null = null;
   private onSegment: ((pcmBase64: string, index: number) => Promise<string>) | null = null;
   private transcriptions: Promise<string>[] = [];
-  private transcriptionChain: Promise<void> = Promise.resolve();
+  private pendingSegments = 0;
   private segmentIndex = 0;
   private sampleRate = TARGET_RATE;
 
@@ -193,12 +194,26 @@ export class MicrophoneCapture {
       this.transcriptions.push(Promise.reject(new Error("No local transcription handler is configured.")));
       return;
     }
-    // Whisper model loading is CPU- and memory-intensive; serialize local jobs
-    // instead of starting several model instances when a user speaks for a long time.
-    const pending = this.transcriptionChain.then(() => this.onSegment!(pcmBase64, index));
-    this.transcriptionChain = pending.then(() => undefined, () => undefined);
-    void pending.catch(() => undefined);
-    this.transcriptions.push(pending);
+    // Hand each segment to the local spool immediately. Only two segments may
+    // be outstanding; pause microphone capture while the local worker catches up.
+    this.pendingSegments += 1;
+    this.updateBackpressure();
+    const pending = this.onSegment(pcmBase64, index);
+    const tracked = pending.finally(() => {
+      this.pendingSegments = Math.max(0, this.pendingSegments - 1);
+      this.updateBackpressure();
+    });
+    void tracked.catch(() => undefined);
+    this.transcriptions.push(tracked);
+  }
+
+  private updateBackpressure(): void {
+    if (!this.context || this.context.state === "closed" || this.stopped || this.disposed) return;
+    if (this.pendingSegments >= MAX_PENDING_TRANSCRIPTION_SEGMENTS && this.context.state === "running") {
+      void this.context.suspend().catch(() => undefined);
+    } else if (this.pendingSegments < MAX_PENDING_TRANSCRIPTION_SEGMENTS && this.context.state === "suspended") {
+      void this.context.resume().catch(() => undefined);
+    }
   }
 
   private disconnectGraph(): void {
@@ -225,7 +240,7 @@ export class MicrophoneCapture {
     this.chunks = [];
     this.sampleCount = 0;
     this.transcriptions = [];
-    this.transcriptionChain = Promise.resolve();
+    this.pendingSegments = 0;
     this.onTurnComplete = null;
     this.onSegment = null;
   }
