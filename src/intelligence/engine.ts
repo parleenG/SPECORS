@@ -86,7 +86,6 @@ function hasConcreteSubject(text: string): boolean {
 
 function findClarifications(requirements: SourceRequirement[]): Clarification[] {
   const questions: Clarification[] = [];
-  const joined = requirements.map((item) => item.text).join(" ");
   const first = requirements[0];
 
   if (first && VAGUE_GOAL.test(first.text) && !requirements.some((item) => item.kind === "context")) {
@@ -179,11 +178,6 @@ export function analyzeIntent(input: string): IntentAnalysis {
     duplicateCount,
     isActionable: requirements.length > 0 && clarifications.length === 0
   };
-}
-
-function requirementsLengthPlaceholder(): number {
-  // Replaced immediately after extraction; this keeps object construction side-effect free.
-  return 0;
 }
 
 function sectionFor(kind: RequirementKind): string {
