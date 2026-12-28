@@ -7,7 +7,7 @@ import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
 import { MicrophoneCapture } from "./speech/capture";
 
 type Screen = "welcome" | "setup" | "home";
-type VoiceState = "idle" | "listening" | "thinking" | "review";
+type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
 type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
 type SpeechModelStatus = { installed: boolean; sizeBytes: number | null };
 
@@ -63,6 +63,7 @@ export default function App() {
   const captureRef = useRef<MicrophoneCapture | null>(null);
   const speechModelRef = useRef(speechModel);
   const voiceStateRef = useRef(voiceState);
+  const captureModeRef = useRef<"request" | "approval">("request");
 
   useEffect(() => { speechModelRef.current = speechModel; }, [speechModel]);
   useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
@@ -102,6 +103,7 @@ export default function App() {
     idle: "Ready when you are",
     listening: "Listening locally · pauses never end your session",
     thinking: "Transcribing on this device",
+    confirming: "Waiting for your permission to insert",
     review: "Transcript ready · review before preparing",
   }[voiceState]), [voiceState]);
 
@@ -162,10 +164,38 @@ export default function App() {
         transcriptParts.push(await invoke<string>("transcribe_audio", { pcmBase64: audioChunks[index] }));
       }
       const transcript = transcriptParts.join(" ").trim();
+      if (captureModeRef.current === "approval") {
+        const answer = transcript.toLowerCase();
+        const approved = /\b(yes|yeah|yep|sure|go ahead|you can|do it|okay|ok)\b/.test(answer);
+        const declined = /\b(no|not yet|wait|hold on|keep listening|continue|not now)\b/.test(answer);
+        if (approved) {
+          setVoiceState("review");
+          setNotice("Approval received. Direct app insertion is not implemented yet; using the standalone copy fallback.");
+          speakStatus("Approval received. Direct insertion is not available yet, so I will copy your prepared prompt for you.");
+          await copyRequest();
+        } else if (declined) {
+          captureModeRef.current = "request";
+          setVoiceState("idle");
+          setNotice("Of course. Keep speaking whenever you're ready.");
+          void startCapture();
+        } else {
+          setVoiceState("review");
+          setNotice("I couldn't confidently understand that approval. Please choose Yes or Not yet.");
+        }
+        return;
+      }
       setDraft((current) => [current.trim(), transcript.trim()].filter(Boolean).join(current.trim() ? " " : ""));
-      setPreparedPrompt(null);
-      setVoiceState("review");
-      setNotice("Transcript added to your draft. Review and edit it before preparing the prompt.");
+      const result = preparePrompt(transcript);
+      setPreparedPrompt(result);
+      if (result.analysis.clarifications.length > 0 || !result.analysis.isActionable || !result.fidelity.passed) {
+        setVoiceState("review");
+        setNotice("I need you to review a clarification before I can ask to insert this prompt.");
+        speakStatus("I need one clarification before this prompt is ready. Please review the overlay.");
+      } else {
+        setVoiceState("confirming");
+        setNotice(`Prompt prepared. Asking permission to type it into ${destination}.`);
+        askForApproval();
+      }
     } catch (error) {
       setVoiceState("idle");
       setNotice(typeof error === "string" ? error : "Transcription failed. Your typed draft has been preserved.");
@@ -186,7 +216,9 @@ export default function App() {
     captureRef.current = capture;
     setNotice("Waiting for microphone permission…");
     try {
-      await capture.start();
+      await capture.start(() => {
+        if (captureRef.current === capture) void stopCapture();
+      });
       if (captureRef.current !== capture) {
         capture.dispose();
         return;
@@ -199,6 +231,24 @@ export default function App() {
       setVoiceState("idle");
       setNotice(error instanceof Error ? error.message : "Microphone access was not available.");
     }
+  }
+
+  function askForApproval() {
+    const question = `Sir, may I type the prepared prompt into ${destination}? Say yes, you can, or say not yet to continue speaking.`;
+    if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      captureModeRef.current = "approval";
+      void startCapture();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(question);
+    utterance.rate = 0.96;
+    utterance.pitch = 0.92;
+    utterance.onend = () => {
+      captureModeRef.current = "approval";
+      void startCapture();
+    };
+    window.speechSynthesis.speak(utterance);
   }
 
   function toggleCapture() {
@@ -298,12 +348,13 @@ export default function App() {
               {voiceState === "idle" ? <><span className="pill-hint">Start speaking</span><Waveform variant="dots"/></> :
                 voiceState === "listening" ? <><span className="pill-hint accent-text">Listening to your idea</span><Waveform variant="bars"/></> :
                 voiceState === "thinking" ? <><span className="pill-hint accent-text">Transcribing locally</span><span className="thinking-dots"><i/><i/><i/></span></> :
+                voiceState === "confirming" ? <><span className="pill-hint accent-text">May I type it into {destination}?</span><Icon name="check" size={17}/></> :
                 <><span className="pill-hint accent-text">Transcript ready</span><Icon name="check" size={17}/></>}
             </div>
             <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "End capture and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
           </div>
           <div className="stage-caption"><span className="caption-line"/><span>{stateLabel}</span><span className="caption-line"/></div>
-          <div className="preview-disclaimer">Offline transcription · audio is processed on this device</div>
+          <div className="preview-disclaimer">Offline transcription · a short pause asks for approval; it never submits</div>
         </div>
 
         {isTauri() && <div className="speech-model-panel">
