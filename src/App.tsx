@@ -274,6 +274,14 @@ export default function App() {
           transcriptionChainRef.current = transcription.then(() => undefined, () => undefined);
           return transcription;
         },
+        (error) => {
+          if (captureRef.current !== capture) return;
+          captureRef.current = null;
+          capture.dispose();
+          voiceStateRef.current = "idle";
+          setVoiceState("idle");
+          setNotice(error.message);
+        },
       );
       if (captureRef.current !== capture) {
         capture.dispose();
