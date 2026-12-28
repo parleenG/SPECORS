@@ -208,9 +208,12 @@ async fn transcribe_spooled_audio(app: AppHandle, spool_id: String) -> Result<St
     let path = directory.join(format!("{spool_id}.pcm"));
     let model_path = speech_model_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let bytes = fs::read(&path)
-            .map_err(|error| format!("Could not read locally cached audio: {error}"))?;
-        let result = transcribe_pcm_bytes(&model_path, bytes);
+        let result = match fs::read(&path) {
+            Ok(bytes) => transcribe_pcm_bytes(&model_path, bytes),
+            Err(error) => Err(format!("Could not read locally cached audio: {error}")),
+        };
+        // Remove the spool file after both successful and failed transcription
+        // attempts so disk usage cannot grow from stale failed jobs.
         let _ = fs::remove_file(&path);
         result
     })
