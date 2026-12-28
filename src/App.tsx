@@ -237,8 +237,13 @@ export default function App() {
         askForApproval();
       }
     } catch (error) {
+      // A failed flush/transcription must never leave the microphone active.
+      // stopCapture has already detached this instance from captureRef, so
+      // dispose it explicitly on every unsuccessful shutdown path.
+      capture.dispose();
       setVoiceState("idle");
-      setNotice(typeof error === "string" ? error : "Transcription failed. Your typed draft has been preserved.");
+      voiceStateRef.current = "idle";
+      setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "Transcription failed. Your typed draft has been preserved.");
     }
   }
 
