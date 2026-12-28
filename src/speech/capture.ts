@@ -79,6 +79,11 @@ export function splitPcm16IntoBase64Segments(
   return encoded;
 }
 
+/**
+ * Captures at most one 30-second source-audio segment in memory. Completed
+ * segments are immediately handed to the local transcription callback; the
+ * entire session is never retained as a single audio buffer.
+ */
 export class MicrophoneCapture {
   private stream: MediaStream | null = null;
   private context: AudioContext | null = null;
@@ -88,11 +93,19 @@ export class MicrophoneCapture {
   private chunks: Float32Array[] = [];
   private sampleCount = 0;
   private disposed = false;
+  private stopped = false;
   private pauseDetector: PauseDetector | null = null;
   private onTurnComplete: (() => void) | null = null;
+  private onSegment: ((pcmBase64: string, index: number) => Promise<string>) | null = null;
+  private transcriptions: Promise<string>[] = [];
+  private segmentIndex = 0;
 
-  async start(onTurnComplete?: () => void): Promise<void> {
+  async start(
+    onTurnComplete?: () => void,
+    onSegment?: (pcmBase64: string, index: number) => Promise<string>,
+  ): Promise<void> {
     this.onTurnComplete = onTurnComplete ?? null;
+    this.onSegment = onSegment ?? null;
     if (this.disposed) throw new Error("This microphone session has already ended.");
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone capture is unavailable in this desktop environment.");
@@ -119,13 +132,21 @@ export class MicrophoneCapture {
       this.mute.gain.value = 0;
 
       this.processor.onaudioprocess = (event) => {
+        if (this.stopped || this.disposed) return;
         const input = event.inputBuffer.getChannelData(0);
-        const copy = new Float32Array(input);
-        this.chunks.push(copy);
-        this.sampleCount += copy.length;
+        const segmentLimit = Math.floor(this.context!.sampleRate * TRANSCRIPTION_CHUNK_SECONDS);
+        let offset = 0;
+
+        while (offset < input.length) {
+          const available = segmentLimit - this.sampleCount;
+          const take = Math.min(available, input.length - offset);
+          this.chunks.push(new Float32Array(input.subarray(offset, offset + take)));
+          this.sampleCount += take;
+          offset += take;
+          if (this.sampleCount >= segmentLimit) this.flushSegment();
+        }
 
         if (this.pauseDetector?.process(input)) this.onTurnComplete?.();
-
       };
 
       this.source.connect(this.processor);
@@ -138,9 +159,21 @@ export class MicrophoneCapture {
   }
 
   async stop(): Promise<string[]> {
-    const sampleRate = this.context?.sampleRate ?? TARGET_RATE;
-    this.dispose();
+    if (this.disposed) throw new Error("This microphone session has already ended.");
+    this.stopped = true;
+    this.disconnectGraph();
+    this.flushSegment();
 
+    const transcripts = await Promise.all(this.transcriptions);
+    if (transcripts.length === 0) {
+      throw new Error("That recording was too short. Try speaking for a little longer.");
+    }
+    return transcripts;
+  }
+
+  private flushSegment(): void {
+    if (this.sampleCount === 0) return;
+    const sampleRate = this.context?.sampleRate ?? TARGET_RATE;
     const input = new Float32Array(this.sampleCount);
     let offset = 0;
     for (const chunk of this.chunks) {
@@ -150,18 +183,17 @@ export class MicrophoneCapture {
     this.chunks = [];
     this.sampleCount = 0;
 
-    if (input.length < sampleRate / 4) {
-      throw new Error("That recording was too short. Try speaking for a little longer.");
+    if (input.length < sampleRate / 4) return;
+    const pcmBase64 = encodePcm16Base64(resampleTo16k(input, sampleRate));
+    const index = ++this.segmentIndex;
+    if (!this.onSegment) {
+      this.transcriptions.push(Promise.reject(new Error("No local transcription handler is configured.")));
+      return;
     }
-
-    const samples = resampleTo16k(input, sampleRate);
-    const encoded = splitPcm16IntoBase64Segments(samples);
-    if (encoded.length === 0) throw new Error("No usable audio segments were captured.");
-    return encoded;
+    this.transcriptions.push(this.onSegment(pcmBase64, index));
   }
 
-  dispose(): void {
-    this.disposed = true;
+  private disconnectGraph(): void {
     if (this.processor) {
       this.processor.onaudioprocess = null;
       this.processor.disconnect();
@@ -170,13 +202,22 @@ export class MicrophoneCapture {
     this.mute?.disconnect();
     this.stream?.getTracks().forEach((track) => track.stop());
     if (this.context && this.context.state !== "closed") void this.context.close();
-
     this.processor = null;
     this.source = null;
     this.mute = null;
     this.stream = null;
     this.context = null;
-    this.onTurnComplete = null;
     this.pauseDetector = null;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.stopped = true;
+    this.disconnectGraph();
+    this.chunks = [];
+    this.sampleCount = 0;
+    this.transcriptions = [];
+    this.onTurnComplete = null;
+    this.onSegment = null;
   }
 }
