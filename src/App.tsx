@@ -321,8 +321,8 @@ export default function App() {
           <label className="setting-label" htmlFor="preferred-app">Preferred coding app</label>
           <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
-          <div className="setting-row"><span><b>Voice capture</b><small>Microphone integration is not active yet.</small></span><span className="setting-state muted">Phase 2</span></div>
-          <div className="setting-row"><span><b>Prompt engineering</b><small>Intent-preserving refinement engine.</small></span><span className="setting-state muted">Phase 2</span></div>
+          <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; detected silence ends the spoken turn.</small></span><span className="setting-state">ACTIVE</span></div>
+          <div className="setting-row"><span><b>Prompt engineering</b><small>Current engine is deterministic; local semantic model is still pending.</small></span><span className="setting-state muted">IN PROGRESS</span></div>
           <button className="primary-button modal-done" onClick={() => setShowSettings(false)}>Done <Icon name="check" size={16}/></button>
         </section>
       </div>}
