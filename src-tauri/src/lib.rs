@@ -7,6 +7,8 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager};
+
+mod desktop_target;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 const SPEECH_MODEL_URL: &str =
@@ -224,15 +226,16 @@ pub fn run() {
                 .with_handler(|app, _shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
                         if let Some(window) = app.get_webview_window("main") {
+                            let target = desktop_target::capture_active_target();
                             let _ = window.show();
                             let _ = window.set_focus();
-                            let _ = app.emit("specors-activate", ());
+                            let _ = app.emit("specors-activate", target);
                         }
                     }
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![speech_model_status, download_speech_model, transcribe_audio])
+        .invoke_handler(tauri::generate_handler![speech_model_status, download_speech_model, transcribe_audio, desktop_target::verify_active_target_snapshot])
         .setup(|app| {
             app.global_shortcut()
                 .register("CommandOrControl+Shift+Space")?;
