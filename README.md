@@ -2,7 +2,7 @@
 
 **Turn natural language into precise instructions for vibe-coding tools — then hand off only what you approve.**
 
-SPECORS is a desktop-first input companion. It accepts typed or spoken requests, preserves the user's intent, structures the request into clear engineering instructions, and lets the user review and copy the result into a supported coding app.
+SPECORS is a desktop-first input companion. It accepts typed or spoken requests, preserves the user's intent, structures the request into clear engineering instructions, and lets the user review the result before inserting it into an available target composer or copying it as a universal fallback.
 
 > **The platform optimizes expression, not intention.**
 
@@ -21,7 +21,7 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 2. SPECORS interprets and structures it.
 3. It checks for ambiguity and scope drift.
 4. The user reviews and edits the result.
-5. The user copies the approved prompt into their coding app.
+5. SPECORS inserts the approved prompt into the focused app when supported; otherwise the user copies it from the standalone workspace.
 
 ## Foundation technology
 
@@ -61,7 +61,7 @@ npm test
 - First-launch welcome and preferred-editor setup.
 - Typed request analysis and structured prompt review.
 - Local, deterministic intent extraction with conservative ambiguity checks.
-- Explicit clipboard handoff; SPECORS does not submit prompts for the user.
+- Explicit clipboard fallback; SPECORS does not submit prompts for the user.
 - Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model and when to activate the microphone. The model download is SHA-256 verified; recordings are processed locally and are not uploaded. Longer recordings are split into 30-second transcription segments; there is no fixed 45-second session timer. Audio remains in local memory until the user finishes the recording, so practical session length is still limited by available memory.
 
 The local speech model is deliberately small. Recognition quality varies by language, accent, microphone, and background noise; users should review the transcript before preparing a prompt.
@@ -70,9 +70,9 @@ The local speech model is deliberately small. Recognition quality varies by lang
 
 - Model-assisted semantic rewriting and semantic redundancy removal.
 - Active coding-app detection.
-- Target-specific composer detection and direct insertion.
-- Native always-on-top floating overlay.
-- Automatic submission to coding applications.
+- Target-agnostic active-composer detection and direct insertion using native desktop accessibility/input automation.
+- Native always-on-top floating overlay and automatic listening activation.
+- Automatic submission to coding applications (intentionally excluded; users always press Send themselves).
 
 The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the app window. It does not yet start microphone capture or provide wake-word activation.
 
@@ -82,8 +82,11 @@ The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the ap
 
 ## Scope boundary
 
-SPECORS is not a generic chatbot, autonomous coding agent, or universal text-field replacement tool. It is an intent-preserving prompt engineering and transfer layer for a curated set of vibe-coding applications.
+SPECORS is not a generic chatbot or autonomous coding agent. It is a local-first, intent-preserving prompt engineering companion with universal desktop handoff where supported and a standalone copy/paste fallback for every other destination. It does not require a dedicated integration for each coding app.
 
 ## License
 
 No open-source license has been selected. Until one is added, standard copyright applies.
+
+
+See [SPECORS_PRODUCT_SPEC.md](./SPECORS_PRODUCT_SPEC.md) for the complete product contract, engineering workstreams, and acceptance criteria.
