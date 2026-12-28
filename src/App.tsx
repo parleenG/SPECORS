@@ -69,7 +69,8 @@ export default function App() {
     let unlisten: (() => void) | undefined;
 
     void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
-      .then((stop) => { if (disposed) stop(); else unlisten = stop; });
+      .then((stop) => { if (disposed) stop(); else unlisten = stop; })
+      .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
     void invoke<SpeechModelStatus>("speech_model_status")
       .then((status) => { if (!disposed) setSpeechModel(status); })
       .catch(() => { if (!disposed) setNotice("Offline voice model status is unavailable."); });
@@ -87,7 +88,7 @@ export default function App() {
     idle: "Ready when you are",
     listening: "Listening locally · press to stop",
     thinking: "Transcribing on this device",
-    review: "Your request is ready to review",
+    review: "Transcript ready · review before preparing",
   }[voiceState]), [voiceState]);
 
   function finishSetup() {
