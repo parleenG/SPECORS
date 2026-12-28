@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
 import { MicrophoneCapture } from "./speech/capture";
+import { classifyApprovalResponse } from "./speech/approval";
 
 type Screen = "welcome" | "setup" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
@@ -173,7 +174,7 @@ export default function App() {
           setNotice("Approval received. Direct app insertion is not implemented yet; using the standalone copy fallback.");
           speakStatus("Approval received. Direct insertion is not available yet, so I will copy your prepared prompt for you.");
           await copyRequest();
-        } else if (declined) {
+        } else if (approval === "decline") {
           captureModeRef.current = "request";
           setVoiceState("idle");
           setNotice("Of course. Keep speaking whenever you're ready.");
