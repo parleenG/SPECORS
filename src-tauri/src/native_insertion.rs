@@ -31,7 +31,7 @@ pub fn insert_approved_text(
 ) -> Result<(), String> {
     validate_request(&snapshot, &text, approved).map_err(str::to_owned)?;
 
-    if !verify_active_target_snapshot(snapshot) {
+    if !verify_active_target_snapshot(snapshot.clone()) {
         return Err("The active application or window changed. Nothing was typed. Return to the intended prompt box and activate SPECORS again.".into());
     }
 
