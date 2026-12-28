@@ -19,18 +19,20 @@ impl TargetSnapshot {
     /// Fail closed when the OS cannot provide enough identity to distinguish
     /// the intended target from another application or window.
     pub fn matches(&self, current: &Self) -> bool {
-        if self.app_id.is_empty() || self.app_id != current.app_id {
+        if self.app_id.is_empty()
+            || self.app_id != current.app_id
+            || self.process_id.is_none()
+            || self.process_id != current.process_id
+        {
             return false;
         }
 
         match (&self.window_id, &current.window_id) {
             (Some(expected), Some(actual)) => expected == actual,
             _ => {
-                self.process_id.is_some()
-                    && self.process_id == current.process_id
-                    && (self.title.is_empty()
-                        || current.title.is_empty()
-                        || self.title == current.title)
+                self.title.is_empty()
+                    || current.title.is_empty()
+                    || self.title == current.title
             }
         }
     }
@@ -95,6 +97,13 @@ mod tests {
     fn different_window_identity_does_not_match() {
         let expected = snapshot(Some("window-1"), "cursor", "project", Some(10));
         let current = snapshot(Some("window-2"), "cursor", "project", Some(10));
+        assert!(!expected.matches(&current));
+    }
+
+    #[test]
+    fn same_window_id_with_different_process_is_rejected() {
+        let expected = snapshot(Some("window-1"), "cursor", "project", Some(10));
+        let current = snapshot(Some("window-1"), "cursor", "project", Some(11));
         assert!(!expected.matches(&current));
     }
 
