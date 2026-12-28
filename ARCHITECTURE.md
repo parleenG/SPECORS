@@ -110,7 +110,9 @@ Clipboard-assisted insertion must preserve and restore the user's previous clipb
 
 ### 6.3 Current native insertion boundary
 
-No cross-app keyboard injection or focus restoration is implemented in this milestone. Do not add a generic input-simulation dependency and describe it as universal. Add platform adapters only with explicit permission handling, target revalidation, clipboard lifecycle tests, and OS-specific runtime validation.
+The current milestone includes Enigo-based native text insertion after explicit approval. It revalidates the captured foreground application/window both before and after native input initialization, immediately before sending text. This reduces the focus-change window but cannot make OS-level focus switching atomic. The implementation does not inspect the target application's internal composer, restore focus, or guarantee compatibility with every desktop environment.
+
+Treat Enigo as a platform input adapter, not proof of universal support. Keep platform capability reporting explicit and add OS-specific runtime validation before claiming support. macOS Accessibility permissions and Linux X11/Wayland differences must be handled and tested. If native input is unavailable or target identity changes, fail closed and preserve the prompt for explicit manual copy.
 
 ## 7. Data flow and trust boundaries
 
