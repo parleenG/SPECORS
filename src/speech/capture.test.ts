@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodePcm16Base64, resampleTo16k, splitPcm16IntoBase64Segments } from "./capture";
+import { encodePcm16Base64, resampleTo16k, SilenceTurnDetector, splitPcm16IntoBase64Segments } from "./capture";
 
 describe("local speech audio preparation", () => {
   it("resamples one second of 48 kHz audio to 16 kHz", () => {
@@ -41,5 +41,30 @@ describe("long-session transcription segmentation", () => {
 
   it("rejects invalid segment durations", () => {
     expect(() => splitPcm16IntoBase64Segments(new Int16Array(16_000), 0)).toThrow();
+  });
+});
+
+
+describe("local silence turn detection", () => {
+  it("does not end before speech, then completes after sustained silence", () => {
+    const detector = new SilenceTurnDetector(0.02, 1_000);
+    expect(detector.observe(new Float32Array(512), 0)).toBe(false);
+    const speech = new Float32Array(512).fill(0.1);
+    expect(detector.observe(speech, 100)).toBe(false);
+    expect(detector.observe(new Float32Array(512), 200)).toBe(false);
+    expect(detector.observe(new Float32Array(512), 1_199)).toBe(false);
+    expect(detector.observe(new Float32Array(512), 1_200)).toBe(true);
+    expect(detector.observe(new Float32Array(512), 2_500)).toBe(false);
+  });
+
+  it("resets the silence window when speech resumes", () => {
+    const detector = new SilenceTurnDetector(0.02, 1_000);
+    const speech = new Float32Array(512).fill(0.1);
+    detector.observe(speech, 0);
+    detector.observe(new Float32Array(512), 100);
+    detector.observe(speech, 900);
+    expect(detector.observe(new Float32Array(512), 1_000)).toBe(false);
+    expect(detector.observe(new Float32Array(512), 1_999)).toBe(false);
+    expect(detector.observe(new Float32Array(512), 2_000)).toBe(true);
   });
 });
