@@ -13,7 +13,7 @@ SPECORS optimizes expression, not intention. It must never silently expand scope
 1. The user activates SPECORS with the configurable global shortcut or the optional wake phrase **"Hey Spec"**.
 2. After activation, microphone capture starts automatically when microphone permission and the local speech model are ready. No push-to-talk action is required.
 3. The compact always-on-top overlay appears and shows an unmistakable listening indicator and live transcription.
-4. The listening session remains active through pauses of any length. Silence never ends or deactivates the session. The user explicitly finishes with a voice command, shortcut, or visible finish control, and can cancel at any time.
+4. A pause of about one second is treated as a possible end of the current spoken request, not as permission to stop the session. SPECORS prepares the current draft and asks for handoff approval. If the user says "Yes, you can", SPECORS proceeds with insertion. If the user says "No", "Wait", "Not yet", or resumes speaking, it returns to listening and incorporates the additional speech. The session remains available until the user dismisses or cancels it; silence alone never deactivates SPECORS.
 5. Local speech recognition produces the source transcript.
 6. A local language model converts the transcript into concise software-engineering language while preserving every expressed requirement, exclusion, constraint, and intended outcome.
 7. If a material ambiguity exists, SPECORS asks a short clarification. It must not guess.
@@ -61,7 +61,7 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 
 - Wake-word detection: local and optional.
 - Speech recognition: local, multilingual where supported, with chunked long-session processing.
-- Session completion: explicit user command, shortcut, or visible finish control only. Silence detection may inform live UI feedback but must never end the session.
+- Turn boundary: local voice-activity detection may identify approximately one second of silence as a candidate pause. This triggers prompt preparation and a spoken/visible permission request; it must not deactivate the overall SPECORS session. A negative, ambiguous, or interrupted answer returns to listening.
 - Text-to-speech: current implementation uses an installed local system voice through the desktop webview speech engine, with a silent-mode preference. Dedicated bundled voice selection and detailed voice controls remain future work.
 - Spoken status should be concise and interruptible.
 - The application must never imply that it is listening when the microphone is not active.
@@ -91,7 +91,7 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 - No arbitrary fixed 45-second user-visible recording cutoff; long requests are segmented and processed without losing order.
 - Wake phrase and shortcut both activate the same voice session flow.
 - Activation starts listening automatically when permissions and local models are ready.
-- Arbitrarily long thinking pauses do not end the session; only an explicit finish command/control ends capture.
+- A one-second pause triggers a confirmation request, not session shutdown. The user can decline, continue speaking, or approve insertion.
 - The overlay visibly reflects actual microphone and processing state.
 - Prompt rewriting improves engineering expression without introducing unsupported scope.
 - Ambiguous requests trigger concise clarification instead of guessing.
@@ -102,6 +102,6 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 
 ## Current implementation boundary (2026-12-28)
 
-The repository currently contains the Tauri/React desktop foundation, typed deterministic intent extraction, a local Whisper transcription path, and clipboard handoff. The correction branch adds 30-second sequential transcription segments and removes the fixed 45-second browser capture timer. The global shortcut emits an activation event that starts capture automatically. The microphone session stays active through silence and pauses, ending only when the user explicitly finishes. Captured audio is still buffered in memory until finishing, so bounded-memory streaming or temporary-file spooling remains a required follow-up for very long sessions. Optional spoken status feedback uses an installed local system voice.
+The repository currently contains the Tauri/React desktop foundation, typed deterministic intent extraction, a local Whisper transcription path, and clipboard handoff. The correction branch adds 30-second sequential transcription segments and removes the fixed 45-second browser capture timer. The global shortcut emits an activation event that starts capture automatically. The microphone session uses pause detection to trigger a handoff-confirmation step; it must not shut down the overall SPECORS session. Captured audio is still buffered in memory until finishing, so bounded-memory streaming or temporary-file spooling remains a required follow-up for very long sessions. Optional spoken status feedback uses an installed local system voice.
 
 The following remain future implementation work and must not be described as complete: wake-word detection, a native compact overlay, local semantic language-model rewriting, universal target detection/insertion, local TTS, and full cross-platform runtime validation.
