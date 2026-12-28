@@ -99,6 +99,7 @@ export class MicrophoneCapture {
   private onSegment: ((pcmBase64: string, index: number) => Promise<string>) | null = null;
   private transcriptions: Promise<string>[] = [];
   private segmentIndex = 0;
+  private sampleRate = TARGET_RATE;
 
   async start(
     onTurnComplete?: () => void,
@@ -125,6 +126,7 @@ export class MicrophoneCapture {
     try {
       this.context = new AudioContext();
       await this.context.resume();
+      this.sampleRate = this.context.sampleRate;
       this.pauseDetector = new PauseDetector(this.context.sampleRate);
       this.source = this.context.createMediaStreamSource(this.stream);
       this.processor = this.context.createScriptProcessor(4096, 1, 1);
@@ -173,7 +175,7 @@ export class MicrophoneCapture {
 
   private flushSegment(): void {
     if (this.sampleCount === 0) return;
-    const sampleRate = this.context?.sampleRate ?? TARGET_RATE;
+    const sampleRate = this.sampleRate;
     const input = new Float32Array(this.sampleCount);
     let offset = 0;
     for (const chunk of this.chunks) {
@@ -190,7 +192,9 @@ export class MicrophoneCapture {
       this.transcriptions.push(Promise.reject(new Error("No local transcription handler is configured.")));
       return;
     }
-    this.transcriptions.push(this.onSegment(pcmBase64, index));
+    const pending = this.onSegment(pcmBase64, index);
+    void pending.catch(() => undefined);
+    this.transcriptions.push(pending);
   }
 
   private disconnectGraph(): void {
