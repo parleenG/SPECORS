@@ -1,7 +1,5 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap");
-
 :root {
-  font-family: "Manrope", "Segoe UI", sans-serif;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   color: #eef1e9;
   background: #111411;
   font-synthesis: none;
@@ -41,7 +39,6 @@ button, textarea { font: inherit; }
 }
 
 .topbar { min-height: 46px; }
-
 .brand-lockup { justify-content: flex-start; gap: 11px; }
 
 .brand-mark {
@@ -58,7 +55,7 @@ button, textarea { font: inherit; }
 
 .brand-name { font-size: 12px; font-weight: 800; letter-spacing: .2em; }
 .brand-caption, .eyebrow, .composer-heading label, .composer-heading span, .phase-chip, .bottom > div:last-of-type, .bottom p {
-  font-family: "DM Mono", monospace;
+  font-family: "Consolas", "SFMono-Regular", monospace;
   letter-spacing: .09em;
 }
 .brand-caption { margin-top: 4px; color: #798174; font-size: 8px; }
