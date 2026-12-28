@@ -48,7 +48,8 @@ const CONSTRAINT = /\b(keep|preserve|retain|must|only|exactly|at least|at most|u
 const CONTEXT = /\b(currently|currently uses|existing|already|for example|such as|because|context:|background:)\b/i;
 const ACTION = /\b(build|create|make|add|implement|fix|change|update|improve|refactor|remove|design|write|generate|convert|integrate|support|explain|analy[sz]e|help|turn|keep|preserve)\b/i;
 const VAGUE_GOAL = /\b(make it better|make this better|improve it|fix it|make it good|make it modern|make it professional|make it faster|make it secure|make it user[- ]friendly)\b/i;
-const AMBIGUOUS_REFERENCE = /\b(it|this|that|they|them|the issue|the bug|the problem)\b/i;
+const AMBIGUOUS_REFERENCE = /\b(it|they|them)\b|\b(this|that)\s+(?:is|was|looks|seems|works|does|should|needs|must|can|could|will|won't|doesn't|isn't|wasn't)\b/i;
+const AMBIGUOUS_REFERENCE_TOKEN = /\b(it|they|them|this|that)\b/i;
 const CONFLICT_PATTERNS: Array<[RegExp, RegExp, string]> = [
   [/\b(use|build with|implement in)\s+(typescript|ts)\b/i, /\b(use|build with|implement in)\s+(javascript|js)\b/i, "The request names both TypeScript and JavaScript as implementation choices."],
   [/\b(keep|preserve|retain)\b[^.\n]*\b(layout|design|structure)\b/i, /\b(replace|redesign|rebuild)\b[^.\n]*\b(layout|design|structure)\b/i, "The request appears to both preserve and replace the same design or structure."],
@@ -104,15 +105,24 @@ function findClarifications(requirements: SourceRequirement[]): Clarification[] 
     });
   }
 
-  requirements.forEach((item) => {
-    if (AMBIGUOUS_REFERENCE.test(item.text) && /\b(it|this|that|they|them)\b/i.test(item.text) && !hasConcreteSubject(item.text)) {
-      questions.push({
-        id: `clarify-reference-${item.id}`,
-        message: `What does “${item.text.match(/\b(it|this|that|they|them)\b/i)?.[0] ?? "this"}” refer to here?`,
-        reason: "ambiguous-reference",
-        relatedRequirementIds: [item.id]
-      });
-    }
+  requirements.forEach((item, index) => {
+    if (!AMBIGUOUS_REFERENCE.test(item.text)) return;
+
+    // A long sentence can still contain an unresolved pronoun. Treat the reference
+    // as resolved only when exactly one earlier concrete requirement supplies context.
+    const priorConcrete = requirements
+      .slice(0, index)
+      .filter((candidate) => hasConcreteSubject(candidate.text) && !AMBIGUOUS_REFERENCE.test(candidate.text));
+
+    if (priorConcrete.length === 1) return;
+
+    const token = item.text.match(AMBIGUOUS_REFERENCE_TOKEN)?.[0] ?? "this";
+    questions.push({
+      id: `clarify-reference-${item.id}`,
+      message: `What does “${token}” refer to here?`,
+      reason: "ambiguous-reference",
+      relatedRequirementIds: [item.id, ...priorConcrete.map((candidate) => candidate.id)]
+    });
   });
 
   for (const [left, right, message] of CONFLICT_PATTERNS) {
