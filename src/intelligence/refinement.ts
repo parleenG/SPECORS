@@ -37,6 +37,7 @@ export type RefinementResult =
         | "cloud-consent-required"
         | "cloud-consent-provider-mismatch"
         | "provider-failed"
+        | "invalid-output"
         | "invalid-provenance"
         | "missing-requirement";
       providerId: string;
