@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
 import { MicrophoneCapture } from "./speech/capture";
@@ -73,6 +73,17 @@ export default function App() {
   useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
   useEffect(() => { draftRef.current = draft; }, [draft]);
 
+  useEffect(() => {
+    if (!isTauri()) return;
+    void emitTo("overlay", "specors-overlay-state", {
+      voiceState,
+      notice,
+      targetName: activeTarget?.appName || activeTarget?.appId || destination
+    }).catch(() => {
+      // The overlay can be unavailable during startup or after dismissal.
+    });
+  }, [voiceState, notice, activeTarget, destination]);
+
   useEffect(() => { localStorage.setItem("specors-destination", destination); }, [destination]);
 
   useEffect(() => {
@@ -80,6 +91,7 @@ export default function App() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let unlistenActivate: (() => void) | undefined;
+    let unlistenDismiss: (() => void) | undefined;
 
     void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
       .then((stop) => { if (disposed) stop(); else unlisten = stop; })
@@ -92,6 +104,17 @@ export default function App() {
       }
     }).then((stop) => { if (disposed) stop(); else unlistenActivate = stop; })
       .catch(() => { if (!disposed) setNotice("Desktop activation events are unavailable."); });
+    void listen("specors-dismiss", () => {
+      if (disposed) return;
+      captureRef.current?.dispose();
+      captureRef.current = null;
+      window.speechSynthesis?.cancel();
+      captureModeRef.current = "request";
+      voiceStateRef.current = "idle";
+      setVoiceState("idle");
+      setNotice("Session dismissed. Your draft is preserved.");
+    }).then((stop) => { if (disposed) stop(); else unlistenDismiss = stop; })
+      .catch(() => { if (!disposed) setNotice("Session dismissal event is unavailable."); });
     void invoke<SpeechModelStatus>("speech_model_status")
       .then((status) => { if (!disposed) setSpeechModel(status); })
       .catch(() => { if (!disposed) setNotice("Offline voice model status is unavailable."); });
@@ -100,6 +123,7 @@ export default function App() {
       disposed = true;
       unlisten?.();
       unlistenActivate?.();
+      unlistenDismiss?.();
       captureRef.current?.dispose();
       captureRef.current = null;
     };
