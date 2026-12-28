@@ -22,16 +22,17 @@ Phase 1 boundary:
 - Prompt intelligence, voice input, target-specific composer detection, and direct insertion are not claimed as complete.
 
 ## Phase 2 — Intelligence
-**Status: Planned**
+**Status: In progress**
 
 Deliverables:
-- Typed input pipeline.
-- Voice capture and transcription.
-- Intent and requirement extraction.
-- Ambiguity detection and clarification.
-- Structured prompt generation.
-- Technical wording refinement and redundancy removal.
-- Intent-fidelity validation and regression test set.
+- [x] Local typed-input analysis pipeline.
+- [ ] Voice capture and transcription.
+- [x] Initial intent and requirement extraction.
+- [x] Initial ambiguity and contradiction detection.
+- [x] Structured prompt generation with source wording preserved.
+- [ ] Model-assisted technical wording refinement and semantic redundancy removal.
+- [x] Initial source-to-output fidelity validation and regression tests.
+- [ ] Expanded adversarial evaluation and semantic provenance checks.
 
 Exit criteria:
 - Evaluation demonstrates no silent scope expansion.
