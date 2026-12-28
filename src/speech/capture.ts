@@ -1,6 +1,37 @@
 const TARGET_RATE = 16_000;
 const MAX_CAPTURE_SECONDS = 45;
 
+export function resampleTo16k(input: Float32Array, sourceRate: number): Int16Array {
+  if (!Number.isFinite(sourceRate) || sourceRate <= 0) {
+    throw new Error("The microphone returned an invalid sample rate.");
+  }
+  const outputLength = Math.floor(input.length * TARGET_RATE / sourceRate);
+  const output = new Int16Array(outputLength);
+  const ratio = sourceRate / TARGET_RATE;
+
+  for (let index = 0; index < outputLength; index += 1) {
+    const position = index * ratio;
+    const left = Math.floor(position);
+    const right = Math.min(left + 1, input.length - 1);
+    const fraction = position - left;
+    const leftValue = Number.isFinite(input[left]) ? input[left] : 0;
+    const rightValue = Number.isFinite(input[right]) ? input[right] : 0;
+    const value = Math.max(-1, Math.min(1, leftValue * (1 - fraction) + rightValue * fraction));
+    output[index] = value < 0 ? Math.round(value * 0x8000) : Math.round(value * 0x7fff);
+  }
+  return output;
+}
+
+export function encodePcm16Base64(samples: Int16Array): string {
+  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  let binary = "";
+  const stride = 0x8000;
+  for (let index = 0; index < bytes.length; index += stride) {
+    binary += String.fromCharCode(...bytes.subarray(index, Math.min(index + stride, bytes.length)));
+  }
+  return btoa(binary);
+}
+
 export class MicrophoneCapture {
   private stream: MediaStream | null = null;
   private context: AudioContext | null = null;
@@ -63,25 +94,7 @@ export class MicrophoneCapture {
       throw new Error("That recording was too short. Try speaking for a little longer.");
     }
 
-    const outputLength = Math.floor(input.length * TARGET_RATE / sampleRate);
-    const output = new Int16Array(outputLength);
-    const ratio = sampleRate / TARGET_RATE;
-    for (let index = 0; index < outputLength; index += 1) {
-      const position = index * ratio;
-      const left = Math.floor(position);
-      const right = Math.min(left + 1, input.length - 1);
-      const fraction = position - left;
-      const value = Math.max(-1, Math.min(1, input[left] * (1 - fraction) + input[right] * fraction));
-      output[index] = value < 0 ? Math.round(value * 0x8000) : Math.round(value * 0x7fff);
-    }
-
-    const bytes = new Uint8Array(output.buffer);
-    let binary = "";
-    const stride = 0x8000;
-    for (let index = 0; index < bytes.length; index += stride) {
-      binary += String.fromCharCode(...bytes.subarray(index, Math.min(index + stride, bytes.length)));
-    }
-    return btoa(binary);
+    return encodePcm16Base64(resampleTo16k(input, sampleRate));
   }
 
   dispose(): void {
