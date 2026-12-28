@@ -3,6 +3,35 @@ const TRANSCRIPTION_CHUNK_SECONDS = 30;
 const PAUSE_CONFIRMATION_MS = 1_200;
 const SPEECH_RMS_THRESHOLD = 0.012;
 
+export class PauseDetector {
+  private speechDetected = false;
+  private quietSamples = 0;
+  private fired = false;
+
+  constructor(
+    private readonly sampleRate: number,
+    private readonly threshold = SPEECH_RMS_THRESHOLD,
+    private readonly pauseMs = PAUSE_CONFIRMATION_MS,
+  ) {}
+
+  process(samples: Float32Array): boolean {
+    if (this.fired) return false;
+    let energy = 0;
+    for (let index = 0; index < samples.length; index += 1) energy += samples[index] * samples[index];
+    const rms = Math.sqrt(energy / Math.max(1, samples.length));
+    if (rms >= this.threshold) {
+      this.speechDetected = true;
+      this.quietSamples = 0;
+      return false;
+    }
+    if (!this.speechDetected) return false;
+    this.quietSamples += samples.length;
+    if (this.quietSamples < this.sampleRate * this.pauseMs / 1000) return false;
+    this.fired = true;
+    return true;
+  }
+}
+
 export function resampleTo16k(input: Float32Array, sourceRate: number): Int16Array {
   if (!Number.isFinite(sourceRate) || sourceRate <= 0) {
     throw new Error("The microphone returned an invalid sample rate.");
@@ -59,9 +88,7 @@ export class MicrophoneCapture {
   private chunks: Float32Array[] = [];
   private sampleCount = 0;
   private disposed = false;
-  private speechDetected = false;
-  private quietSamples = 0;
-  private turnCompleteFired = false;
+  private pauseDetector: PauseDetector | null = null;
   private onTurnComplete: (() => void) | null = null;
 
   async start(onTurnComplete?: () => void): Promise<void> {
@@ -85,6 +112,7 @@ export class MicrophoneCapture {
     try {
       this.context = new AudioContext();
       await this.context.resume();
+      this.pauseDetector = new PauseDetector(this.context.sampleRate);
       this.source = this.context.createMediaStreamSource(this.stream);
       this.processor = this.context.createScriptProcessor(4096, 1, 1);
       this.mute = this.context.createGain();
@@ -96,19 +124,7 @@ export class MicrophoneCapture {
         this.chunks.push(copy);
         this.sampleCount += copy.length;
 
-        let energy = 0;
-        for (let index = 0; index < input.length; index += 1) energy += input[index] * input[index];
-        const rms = Math.sqrt(energy / Math.max(1, input.length));
-        if (rms >= SPEECH_RMS_THRESHOLD) {
-          this.speechDetected = true;
-          this.quietSamples = 0;
-        } else if (this.speechDetected && !this.turnCompleteFired) {
-          this.quietSamples += input.length;
-          if (this.quietSamples >= this.context!.sampleRate * PAUSE_CONFIRMATION_MS / 1000) {
-            this.turnCompleteFired = true;
-            this.onTurnComplete?.();
-          }
-        }
+        if (this.pauseDetector?.process(input)) this.onTurnComplete?.();
 
       };
 
@@ -161,5 +177,6 @@ export class MicrophoneCapture {
     this.stream = null;
     this.context = null;
     this.onTurnComplete = null;
+    this.pauseDetector = null;
   }
 }
