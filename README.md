@@ -92,6 +92,6 @@ No open-source license has been selected. Until one is added, standard copyright
 See [SPECORS_PRODUCT_SPEC.md](./SPECORS_PRODUCT_SPEC.md) for the complete product contract, engineering workstreams, and acceptance criteria.
 
 
-The desktop activation shortcut now starts microphone capture automatically when the offline speech model is installed. Voice capture remains active through pauses of any length and ends only through an explicit user action. Silence never deactivates the session.
+The desktop activation shortcut now starts microphone capture automatically when the offline speech model is installed. A local 1.2-second low-energy pause detector triggers transcription and a spoken approval question. A second short capture transcribes the user's yes/no response; declining resumes listening. The current approval path copies the prompt because native insertion is not yet implemented.
 
 SPECORS can now provide optional spoken status feedback using an installed local system voice through the desktop webview speech engine. It does not download or call a cloud TTS provider. Voice feedback can be disabled in Preferences; availability depends on installed operating-system voices.
