@@ -65,6 +65,7 @@ export default function App() {
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const [activeTarget, setActiveTarget] = useState<TargetSnapshot | null>(null);
   const captureRef = useRef<MicrophoneCapture | null>(null);
+  const transcriptionChainRef = useRef<Promise<void>>(Promise.resolve());
   const speechModelRef = useRef(speechModel);
   const voiceStateRef = useRef(voiceState);
   const captureModeRef = useRef<"request" | "approval">("request");
@@ -260,8 +261,13 @@ export default function App() {
           if (captureRef.current === capture) void stopCapture();
         },
         async (pcmBase64, index) => {
-          setNotice(`Transcribing locally · segment ${index} (recording continues)`);
-          return invoke<string>("transcribe_audio", { pcmBase64 });
+          setNotice(`Saving local audio · segment ${index}`);
+          const spoolId = await invoke<string>("spool_audio_segment", { pcmBase64 });
+          const transcription = transcriptionChainRef.current.then(() =>
+            invoke<string>("transcribe_spooled_audio", { spoolId })
+          );
+          transcriptionChainRef.current = transcription.then(() => undefined, () => undefined);
+          return transcription;
         },
       );
       if (captureRef.current !== capture) {
