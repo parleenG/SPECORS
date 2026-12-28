@@ -58,7 +58,7 @@ export class MicrophoneCapture {
   private sampleCount = 0;
   private disposed = false;
 
-  async start(): Promise<void> {
+  async start(_onTurnComplete?: () => void): Promise<void> {
     if (this.disposed) throw new Error("This microphone session has already ended.");
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone capture is unavailable in this desktop environment.");
