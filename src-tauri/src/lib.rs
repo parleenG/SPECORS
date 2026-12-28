@@ -54,8 +54,20 @@ async fn download_speech_model(app: AppHandle) -> Result<(), String> {
     .map_err(|error| format!("Model download task failed: {error}"))?
 }
 
+fn verify_model_file(path: &PathBuf) -> bool {
+    let Ok(mut file) = File::open(path) else { return false; };
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let Ok(count) = file.read(&mut buffer) else { return false; };
+        if count == 0 { break; }
+        hasher.update(&buffer[..count]);
+    }
+    format!("{:x}", hasher.finalize()) == SPEECH_MODEL_SHA256
+}
+
 fn download_model(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
-    if path.exists() && fs::metadata(path).map(|m| m.len() > 50 * 1024 * 1024).unwrap_or(false) {
+    if path.exists() && verify_model_file(path) {
         let _ = app.emit("speech-model-progress", 100_u8);
         return Ok(());
     }
@@ -113,6 +125,7 @@ fn download_model(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
         return Err("The downloaded model failed its SHA-256 integrity check.".into());
     }
 
+    drop(file);
     if path.exists() {
         fs::remove_file(path).map_err(|error| format!("Could not replace old speech model: {error}"))?;
     }
