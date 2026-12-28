@@ -2,7 +2,8 @@ const TARGET_RATE = 16_000;
 const TRANSCRIPTION_CHUNK_SECONDS = 30;
 
 export class SilenceTurnDetector {
-  private turnDetector = new SilenceTurnDetector();
+  private speechDetected = false;
+  private silenceStartedAt: number | null = null;
   private completed = false;
 
   constructor(
@@ -88,8 +89,7 @@ export class MicrophoneCapture {
   private chunks: Float32Array[] = [];
   private sampleCount = 0;
   private disposed = false;
-  private speechDetected = false;
-  private silenceStartedAt: number | null = null;
+  private turnDetector = new SilenceTurnDetector();
   private silenceCallback: (() => void) | null = null;
   private silenceCallbackFired = false;
 
