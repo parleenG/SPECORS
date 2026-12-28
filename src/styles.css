@@ -1,7 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :root {
-  font-family: "DM Sans", "Segoe UI", sans-serif;
+  font-family: "Segoe UI", "SF Pro Display", system-ui, sans-serif;
   color: #edf4f4;
   background: #081219;
   font-synthesis: none;
@@ -17,7 +17,7 @@
   --teal: #58e2d5;
   --teal-bright: #7bf1e5;
   --teal-deep: #153e44;
-  --mono: "DM Mono", "SFMono-Regular", Consolas, monospace;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; min-width: 360px; min-height: 100%; }
@@ -53,7 +53,7 @@ button:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2p
 .welcome-screen { width: min(100%, 1120px); margin: auto; padding: 72px 0 65px; display: grid; grid-template-columns: 1.05fr .95fr; align-items: center; gap: clamp(40px, 8vw, 115px); }
 .welcome-copy { max-width: 550px; }
 .overline { display: flex; align-items: center; gap: 10px; color: #86a6a8; font-size: 9px; }
-h1 { margin: 23px 0 17px; font: 700 clamp(42px, 5.5vw, 68px)/1.06 Manrope, sans-serif; letter-spacing: -.065em; }
+h1 { margin: 23px 0 17px; font: 700 clamp(42px, 5.5vw, 68px)/1.06 "Segoe UI", system-ui, sans-serif; letter-spacing: -.065em; }
 h1 em { color: var(--teal); font-style: normal; }
 .welcome-lede, .setup-intro, .home-heading p { color: #9aafb4; font-size: 14px; line-height: 1.8; max-width: 490px; margin: 0; }
 .welcome-points { display: grid; gap: 19px; margin: 32px 0 31px; }
@@ -81,7 +81,7 @@ h1 em { color: var(--teal); font-style: normal; }
 .card-top { top: 44px; right: -2px; }
 .card-bottom { bottom: 43px; left: -5px; }
 .bar-wave { display: flex; align-items: center; justify-content: center; gap: 4px; height: 27px; }
-.bar-wave i { display: block; width: 3px; height: calc(5px + (var(--i) % 5) * 3px); border-radius: 4px; background: linear-gradient(180deg, #8af4e9, #35bdb7); opacity: .8; animation: wave 1.15s ease-in-out infinite; animation-delay: calc(var(--i) * -43ms); transform-origin: center; }
+.bar-wave i { display: block; width: 3px; height: 9px; border-radius: 4px; background: linear-gradient(180deg, #8af4e9, #35bdb7); opacity: .8; animation: wave 1.15s ease-in-out infinite; animation-delay: calc(var(--i) * -43ms); transform-origin: center; }
 @keyframes wave { 0%,100% { transform: scaleY(.38); opacity: .48; } 50% { transform: scaleY(1); opacity: 1; } }
 .dot-wave { display: flex; align-items: center; gap: 4px; }
 .dot-wave i { width: 5px; height: 5px; border-radius: 50%; background: #72dcd4; opacity: .35; animation: dotPulse 1.3s ease-in-out infinite; }
@@ -99,7 +99,7 @@ h1 em { color: var(--teal); font-style: normal; }
 .destination-card { min-height: 78px; display: flex; align-items: center; gap: 12px; padding: 13px; text-align: left; border: 1px solid rgba(166,204,208,.14); border-radius: 13px; background: rgba(16,31,40,.75); cursor: pointer; transition: border-color .18s, background .18s, transform .18s; }
 .destination-card:hover { border-color: rgba(88,226,213,.38); transform: translateY(-1px); }
 .destination-card.selected { border-color: rgba(88,226,213,.7); background: rgba(34,94,96,.2); box-shadow: inset 0 0 0 1px rgba(88,226,213,.12); }
-.destination-mark { width: 34px; height: 34px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 10px; color: #9cebe4; font: 700 15px Manrope; background: rgba(88,226,213,.09); }
+.destination-mark { width: 34px; height: 34px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 10px; color: #9cebe4; font: 700 15px "Segoe UI", system-ui, sans-serif; background: rgba(88,226,213,.09); }
 .destination-copy b { display: block; font-size: 12px; font-weight: 600; }
 .destination-copy small { display: block; margin-top: 4px; color: #799098; font-size: 10px; }
 .destination-check { width: 18px; height: 18px; margin-left: auto; display: grid; place-items: center; border: 1px solid rgba(157,200,204,.25); border-radius: 50%; color: var(--teal); }
@@ -149,7 +149,7 @@ h1 em { color: var(--teal); font-style: normal; }
 .input-panel-top, .input-panel-bottom { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
 .input-panel-top label { color: #b9d0d2; font-size: 9px; }
 .input-panel-top span { color: #627e84; font-size: 8px; }
-.input-panel textarea { width: 100%; min-height: 78px; margin-top: 12px; padding: 0; resize: vertical; border: 0; outline: 0; color: #e7f1f1; background: transparent; font: 13px/1.7 "DM Sans", sans-serif; }
+.input-panel textarea { width: 100%; min-height: 78px; margin-top: 12px; padding: 0; resize: vertical; border: 0; outline: 0; color: #e7f1f1; background: transparent; font: 13px/1.7 "Segoe UI", system-ui, sans-serif; }
 .input-panel textarea::placeholder { color: #647b81; }
 .input-panel-bottom { padding-top: 12px; border-top: 1px solid rgba(155,199,203,.1); }
 .input-panel-bottom > span { display: flex; align-items: center; gap: 7px; color: #7e969b; font-size: 10px; }
@@ -168,7 +168,7 @@ h1 em { color: var(--teal); font-style: normal; }
 .modal-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(2,8,12,.72); backdrop-filter: blur(10px); }
 .settings-modal { width: min(100%, 460px); padding: 24px; border: 1px solid rgba(118,203,201,.25); border-radius: 18px; background: #10232c; box-shadow: 0 25px 90px rgba(0,0,0,.45); }
 .modal-heading { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 23px; }
-.modal-heading h2 { margin: 8px 0 0; font: 700 26px Manrope; letter-spacing: -.04em; }
+.modal-heading h2 { margin: 8px 0 0; font: 700 26px "Segoe UI", system-ui, sans-serif; letter-spacing: -.04em; }
 .setting-label { display: block; margin-bottom: 8px; color: #b4cbcd; font-size: 11px; }
 .settings-modal select { width: 100%; min-height: 42px; padding: 0 11px; border: 1px solid rgba(150,200,204,.2); border-radius: 9px; color: #e5f0f0; background: #142d37; }
 .settings-modal option { background: #142d37; }
