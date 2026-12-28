@@ -1,8 +1,8 @@
 # SPECORS
 
-**Turn natural language into precise instructions for vibe-coding tools — then transfer them directly into the active app.**
+**Turn natural language into precise instructions for vibe-coding tools — then hand off only what you approve.**
 
-SPECORS is a desktop-first input companion. It accepts typed or spoken requests, preserves the user's intent, structures the request into clear engineering instructions, and transfers approved text into supported applications for review.
+SPECORS is a desktop-first input companion. It accepts typed or spoken requests, preserves the user's intent, structures the request into clear engineering instructions, and lets the user review and copy the result into a supported coding app.
 
 > **The platform optimizes expression, not intention.**
 
@@ -10,7 +10,7 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 
 - Preserve the user's intent exactly.
 - Never silently invent features, requirements, integrations, architecture, or scope.
-- Remove redundant wording without losing meaning.
+- Remove redundant wording only when meaning is preserved.
 - Translate into technical language only where meaning is preserved.
 - Ask concise questions when ambiguity prevents faithful translation.
 - Keep the user in control of review and submission.
@@ -21,7 +21,7 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 2. SPECORS interprets and structures it.
 3. It checks for ambiguity and scope drift.
 4. The user reviews and edits the result.
-5. SPECORS transfers approved text to a supported application's composer.
+5. The user copies the approved prompt into their coding app.
 
 ## Foundation technology
 
@@ -30,44 +30,55 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 - Vite
 - Rust
 - Tauri global-shortcut and clipboard-manager plugins
+- whisper.cpp through whisper-rs for optional offline speech transcription
 
-See [TECH_STACK.md](TECH_STACK.md) and [DESKTOP_SPIKE.md](DESKTOP_SPIKE.md) for decisions and validation boundaries.
+See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries.
 
 ## Run the desktop prototype
 
-Prerequisites: Node.js 22+, current stable Rust (1.94+), and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+Prerequisites: Node.js 22+, current stable Rust, CMake, and the Tauri platform prerequisites. Windows builds also require LLVM/Clang for the local speech engine.
 
-```bash
+~~~bash
 npm install
 npm run tauri dev
-```
+~~~
 
 Build a desktop bundle:
 
-```bash
+~~~bash
 npm run tauri build
-```
+~~~
 
-Run frontend checks:
+Run frontend checks and regression tests:
 
-```bash
+~~~bash
 npm run check
-```
+npm test
+~~~
 
-The desktop foundation now includes a first-launch welcome, a lightweight preferred-editor setup, a voice-first home screen, and a polished floating-pill interaction preview with idle, listening, understanding, and review states. The preview is intentionally honest: microphone capture, AI prompt transformation, active-app detection, and target-specific direct composer insertion are not connected yet. Typed requests can be copied unchanged to the clipboard. The global activation shortcut (`Ctrl/Cmd + Shift + Space`) opens the app window.
+## Current capabilities
 
-## Documentation
+- First-launch welcome and preferred-editor setup.
+- Typed request analysis and structured prompt review.
+- Local, deterministic intent extraction with conservative ambiguity checks.
+- Explicit clipboard handoff; SPECORS does not submit prompts for the user.
+- Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model and when to activate the microphone. The model download is SHA-256 verified; recordings are processed locally and are not uploaded. Recordings are limited to 45 seconds per capture.
 
-- [Vision](VISION.md)
-- [Product specification](PRODUCT_SPEC.md)
-- [Architecture](ARCHITECTURE.md)
-- [Technology decisions](TECH_STACK.md)
-- [Desktop feasibility spike](DESKTOP_SPIKE.md)
-- [Roadmap](ROADMAP.md)
+The local speech model is deliberately small. Recognition quality varies by language, accent, microphone, and background noise; users should review the transcript before preparing a prompt.
+
+## Not yet implemented
+
+- Model-assisted semantic rewriting and semantic redundancy removal.
+- Active coding-app detection.
+- Target-specific composer detection and direct insertion.
+- Native always-on-top floating overlay.
+- Automatic submission to coding applications.
+
+The global activation shortcut (Ctrl/Cmd + Shift + Space) opens the app window. It does not start microphone capture.
 
 ## Project status
 
-**Phase 1 — Foundation: complete.** The repository, product definition, desktop foundation, and cross-platform build validation are established. Later phases implement prompt intelligence and target-specific integrations.
+**Phase 2 — Intelligence: in progress.** Typed intent analysis and the first local speech-to-text slice are under development and require cross-platform CI validation. Phase 3 will add curated application detection and user-approved insertion.
 
 ## Scope boundary
 

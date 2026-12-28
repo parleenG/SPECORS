@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
+import { MicrophoneCapture } from "./speech/capture";
 
 type Screen = "welcome" | "setup" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "review";
 type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
+type SpeechModelStatus = { installed: boolean; sizeBytes: number | null };
 
 const destinations: { name: Destination; detail: string; mark: string }[] = [
   { name: "Cursor", detail: "AI-first code editor", mark: "C" },
@@ -53,15 +56,40 @@ export default function App() {
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
   const [showSettings, setShowSettings] = useState(false);
-  const [demoStep, setDemoStep] = useState(0);
+  const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
+  const [modelProgress, setModelProgress] = useState<number | null>(null);
+  const [isDownloadingModel, setIsDownloadingModel] = useState(false);
+  const captureRef = useRef<MicrophoneCapture | null>(null);
+  const captureTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => { localStorage.setItem("specors-destination", destination); }, [destination]);
 
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
+      .then((stop) => { if (disposed) stop(); else unlisten = stop; })
+      .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
+    void invoke<SpeechModelStatus>("speech_model_status")
+      .then((status) => { if (!disposed) setSpeechModel(status); })
+      .catch(() => { if (!disposed) setNotice("Offline voice model status is unavailable."); });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+      if (captureTimeoutRef.current !== null) window.clearTimeout(captureTimeoutRef.current);
+      captureRef.current?.dispose();
+      captureRef.current = null;
+    };
+  }, []);
+
   const stateLabel = useMemo(() => ({
     idle: "Ready when you are",
-    listening: "Listening · preview only",
-    thinking: "Understanding · preview only",
-    review: "Your request is ready to review",
+    listening: "Listening locally · press to stop",
+    thinking: "Transcribing on this device",
+    review: "Transcript ready · review before preparing",
   }[voiceState]), [voiceState]);
 
   function finishSetup() {
@@ -69,12 +97,86 @@ export default function App() {
     setScreen("home");
   }
 
-  function previewVoice() {
-    const states: VoiceState[] = ["listening", "thinking", "review", "idle"];
-    const next = states[demoStep % states.length];
-    setVoiceState(next);
-    setDemoStep((value) => value + 1);
-    setNotice(next === "idle" ? "Preview ended. Microphone capture will be added in Phase 2." : "This is an interface preview only. Live microphone capture is not connected yet.");
+  async function downloadVoiceModel() {
+    if (isDownloadingModel) return;
+    if (!isTauri()) {
+      setNotice("Offline voice model downloads are available in the installed desktop app.");
+      return;
+    }
+    setIsDownloadingModel(true);
+    setModelProgress(0);
+    setNotice("Downloading the 78 MB multilingual voice model. This happens once.");
+    try {
+      await invoke("download_speech_model");
+      const status = await invoke<SpeechModelStatus>("speech_model_status");
+      setSpeechModel(status);
+      setModelProgress(null);
+      setNotice("Offline voice model ready. Microphone audio stays on this device.");
+    } catch (error) {
+      setModelProgress(null);
+      setNotice(typeof error === "string" ? error : "The voice model download failed. You can retry when you are online.");
+    } finally {
+      setIsDownloadingModel(false);
+    }
+  }
+
+  async function stopCapture() {
+    if (captureTimeoutRef.current !== null) {
+      window.clearTimeout(captureTimeoutRef.current);
+      captureTimeoutRef.current = null;
+    }
+    const capture = captureRef.current;
+    if (!capture) return;
+    captureRef.current = null;
+    setVoiceState("thinking");
+    setNotice("Transcribing locally. Your recording is not uploaded.");
+    try {
+      const pcmBase64 = await capture.stop();
+      const transcript = await invoke<string>("transcribe_audio", { pcmBase64 });
+      setDraft((current) => [current.trim(), transcript.trim()].filter(Boolean).join(current.trim() ? " " : ""));
+      setPreparedPrompt(null);
+      setVoiceState("review");
+      setNotice("Transcript added to your draft. Review and edit it before preparing the prompt.");
+    } catch (error) {
+      setVoiceState("idle");
+      setNotice(typeof error === "string" ? error : "Transcription failed. Your typed draft has been preserved.");
+    }
+  }
+
+  async function startCapture() {
+    if (!isTauri()) {
+      setNotice("Live voice capture is available in the installed desktop app.");
+      return;
+    }
+    if (!speechModel.installed) {
+      setNotice("Install the offline voice model below before starting voice capture.");
+      return;
+    }
+    if (captureRef.current || voiceState === "thinking") return;
+
+    const capture = new MicrophoneCapture();
+    captureRef.current = capture;
+    setNotice("Waiting for microphone permission…");
+    try {
+      await capture.start();
+      if (captureRef.current !== capture) {
+        capture.dispose();
+        return;
+      }
+      setVoiceState("listening");
+      setNotice("Listening on this device. Press the microphone again to finish.");
+      captureTimeoutRef.current = window.setTimeout(() => { void stopCapture(); }, 45_000);
+    } catch (error) {
+      capture.dispose();
+      if (captureRef.current === capture) captureRef.current = null;
+      setVoiceState("idle");
+      setNotice(error instanceof Error ? error.message : "Microphone access was not available.");
+    }
+  }
+
+  function toggleCapture() {
+    if (voiceState === "listening" && captureRef.current) void stopCapture();
+    else if (voiceState !== "thinking") void startCapture();
   }
 
   function prepareDraft() {
@@ -163,18 +265,27 @@ export default function App() {
           <div className="floating-pill">
             <div className="pill-leading"><span className="pill-status"/><span className="pill-brand">SPECORS</span></div>
             <div className="pill-center">
-              {voiceState === "idle" ? <><span className="pill-hint">Hold your shortcut to talk</span><Waveform variant="dots"/></> :
+              {voiceState === "idle" ? <><span className="pill-hint">Tap the mic to talk</span><Waveform variant="dots"/></> :
                 voiceState === "listening" ? <><span className="pill-hint accent-text">Listening to your idea</span><Waveform variant="bars"/></> :
-                voiceState === "thinking" ? <><span className="pill-hint accent-text">Making sense of it</span><span className="thinking-dots"><i/><i/><i/></span></> :
-                <><span className="pill-hint accent-text">Request captured</span><Icon name="check" size={17}/></>}
+                voiceState === "thinking" ? <><span className="pill-hint accent-text">Transcribing locally</span><span className="thinking-dots"><i/><i/><i/></span></> :
+                <><span className="pill-hint accent-text">Transcript ready</span><Icon name="check" size={17}/></>}
             </div>
-            <button className="pill-mic" onClick={previewVoice} aria-label="Preview voice interaction"><Icon name="mic" size={19}/></button>
+            <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "Stop recording and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
           </div>
           <div className="stage-caption"><span className="caption-line"/><span>{stateLabel}</span><span className="caption-line"/></div>
-          <button className="preview-link" onClick={previewVoice}>Preview interaction states <Icon name="arrow" size={13}/></button>
-          <div className="preview-disclaimer">Visual preview only · microphone capture is part of Phase 2</div>
+          <div className="preview-disclaimer">Offline transcription · audio is processed on this device</div>
         </div>
 
+        {isTauri() && <div className="speech-model-panel">
+          <div className="speech-model-copy">
+            <span className="speech-model-kicker">PRIVATE VOICE ENGINE</span>
+            <strong>{speechModel.installed ? "Offline voice model ready" : "Enable offline voice input"}</strong>
+            <small>{speechModel.installed ? "Multilingual · local transcription · no audio upload" : "One-time 78 MB download · multilingual · audio stays on this device"}</small>
+          </div>
+          {modelProgress !== null ? <div className="model-progress-wrap"><div className="model-progress-track"><i style={{ width: modelProgress + "%" }}/></div><small>{modelProgress}% downloaded</small></div> :
+            speechModel.installed ? <span className="model-ready"><Icon name="check" size={14}/> READY</span> :
+            <button className="model-download-button" onClick={downloadVoiceModel} disabled={isDownloadingModel}>Download model</button>}
+        </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
           <textarea id="idea" value={draft} onChange={(event) => { setDraft(event.target.value); setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>

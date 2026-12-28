@@ -1,0 +1,125 @@
+const TARGET_RATE = 16_000;
+const MAX_CAPTURE_SECONDS = 45;
+
+export function resampleTo16k(input: Float32Array, sourceRate: number): Int16Array {
+  if (!Number.isFinite(sourceRate) || sourceRate <= 0) {
+    throw new Error("The microphone returned an invalid sample rate.");
+  }
+  const outputLength = Math.floor(input.length * TARGET_RATE / sourceRate);
+  const output = new Int16Array(outputLength);
+  const ratio = sourceRate / TARGET_RATE;
+
+  for (let index = 0; index < outputLength; index += 1) {
+    const position = index * ratio;
+    const left = Math.floor(position);
+    const right = Math.min(left + 1, input.length - 1);
+    const fraction = position - left;
+    const leftValue = Number.isFinite(input[left]) ? input[left] : 0;
+    const rightValue = Number.isFinite(input[right]) ? input[right] : 0;
+    const value = Math.max(-1, Math.min(1, leftValue * (1 - fraction) + rightValue * fraction));
+    output[index] = value < 0 ? Math.round(value * 0x8000) : Math.round(value * 0x7fff);
+  }
+  return output;
+}
+
+export function encodePcm16Base64(samples: Int16Array): string {
+  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  let binary = "";
+  const stride = 0x8000;
+  for (let index = 0; index < bytes.length; index += stride) {
+    binary += String.fromCharCode(...bytes.subarray(index, Math.min(index + stride, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+export class MicrophoneCapture {
+  private stream: MediaStream | null = null;
+  private context: AudioContext | null = null;
+  private source: MediaStreamAudioSourceNode | null = null;
+  private processor: ScriptProcessorNode | null = null;
+  private mute: GainNode | null = null;
+  private chunks: Float32Array[] = [];
+  private sampleCount = 0;
+  private disposed = false;
+
+  async start(): Promise<void> {
+    if (this.disposed) throw new Error("This microphone session has already ended.");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("Microphone capture is unavailable in this desktop environment.");
+    }
+
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false
+    });
+
+    if (this.disposed) {
+      this.stream.getTracks().forEach((track) => track.stop());
+      this.stream = null;
+      throw new Error("Microphone capture was cancelled.");
+    }
+
+    try {
+      this.context = new AudioContext();
+      await this.context.resume();
+      this.source = this.context.createMediaStreamSource(this.stream);
+      this.processor = this.context.createScriptProcessor(4096, 1, 1);
+      this.mute = this.context.createGain();
+      this.mute.gain.value = 0;
+
+      this.processor.onaudioprocess = (event) => {
+        const input = event.inputBuffer.getChannelData(0);
+        const remaining = Math.max(0, Math.floor(this.context!.sampleRate * MAX_CAPTURE_SECONDS) - this.sampleCount);
+        if (remaining === 0) return;
+        const copy = new Float32Array(input.subarray(0, remaining));
+        this.chunks.push(copy);
+        this.sampleCount += copy.length;
+      };
+
+      this.source.connect(this.processor);
+      this.processor.connect(this.mute);
+      this.mute.connect(this.context.destination);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
+  }
+
+  async stop(): Promise<string> {
+    const sampleRate = this.context?.sampleRate ?? TARGET_RATE;
+    this.dispose();
+
+    const input = new Float32Array(this.sampleCount);
+    let offset = 0;
+    for (const chunk of this.chunks) {
+      input.set(chunk, offset);
+      offset += chunk.length;
+    }
+    this.chunks = [];
+    this.sampleCount = 0;
+
+    if (input.length < sampleRate / 4) {
+      throw new Error("That recording was too short. Try speaking for a little longer.");
+    }
+
+    return encodePcm16Base64(resampleTo16k(input, sampleRate));
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.processor) {
+      this.processor.onaudioprocess = null;
+      this.processor.disconnect();
+    }
+    this.source?.disconnect();
+    this.mute?.disconnect();
+    this.stream?.getTracks().forEach((track) => track.stop());
+    if (this.context && this.context.state !== "closed") void this.context.close();
+
+    this.processor = null;
+    this.source = null;
+    this.mute = null;
+    this.stream = null;
+    this.context = null;
+  }
+}
