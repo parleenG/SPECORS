@@ -30,6 +30,7 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 - Vite
 - Rust
 - Tauri global-shortcut and clipboard-manager plugins
+- Enigo native text input for Windows, macOS, and Linux/X11; Linux Wayland input remains experimental and is not enabled as a universal capability
 - whisper.cpp through whisper-rs for optional offline speech transcription
 
 See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries.
@@ -61,7 +62,7 @@ npm test
 - First-launch welcome and preferred-editor setup.
 - Typed request analysis and structured prompt review.
 - Local, deterministic intent extraction with conservative ambiguity checks.
-- Explicit clipboard fallback; SPECORS does not submit prompts for the user.
+- User-approved native text insertion into the previously focused external window, with a fresh application/process/window identity check immediately before typing. The user must select the prompt composer before activation; composer-level accessibility detection is not yet implemented. If the target is missing, changed, or native input is unavailable, SPECORS fails closed and offers the approved clipboard fallback. SPECORS never submits prompts for the user.
 - Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model and when to activate the microphone. The model download is SHA-256 verified; audio is processed locally and is not uploaded. Longer recordings are split into 30-second transcription segments, queued sequentially, and temporarily spooled in the app's local cache with per-segment and total-pending size limits. There is no fixed 45-second session timer.
 
 The local speech model is deliberately small. Recognition quality varies by language, accent, microphone, and background noise; users should review the transcript before preparing a prompt.
@@ -70,7 +71,7 @@ The local speech model is deliberately small. Recognition quality varies by lang
 
 - Model-assisted semantic rewriting and semantic redundancy removal.
 - Active coding-app detection.
-- Target-agnostic active-composer detection, safe focus restoration, and direct insertion using native desktop accessibility/input automation.
+- Target-agnostic composer-level detection and automatic focus restoration. The current native handoff types only into the still-focused, identity-verified window; it does not inspect the target application's internal editor field.
 - Fully verified overlay focus behavior on Windows, macOS, and Linux; the current branch includes a dedicated compact, non-focusable floating overlay, but cross-platform runtime behavior still needs device testing.
 - Automatic submission to coding applications (intentionally excluded; users always press Send themselves).
 
