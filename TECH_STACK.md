@@ -1,84 +1,56 @@
-# SPECORS — Technology Evaluation
+# SPECORS — Technology Decisions
 
 ## Status
 
-**No technology stack has been selected.** Selection is a Phase 1 decision and must follow a small validation exercise rather than preference or trend.
+**Phase 1 decision: selected.** The initial desktop foundation uses Tauri 2, React, TypeScript, Vite, and Rust.
 
-## 1. Evaluation requirements
+This is a validated direction for the shell and native integration boundary, not a claim that every target application's composer integration is already proven.
 
-The stack must support:
-- a lightweight desktop-first floating interface;
-- Windows, macOS, and Linux feasibility;
-- reliable keyboard, focus, and accessibility behavior;
-- OS-level application detection and text insertion;
-- voice capture and a local speech-recognition option;
-- local-first operation where practical;
-- maintainable application-specific integrations;
-- secure packaging and updates;
-- a free-to-use product model with transparent operating costs.
+## Selected foundation
 
-## 2. Desktop framework candidates
-
-Evaluate a small shortlist such as:
-
-| Candidate | Why evaluate it | Main question |
+| Layer | Selection | Reason |
 |---|---|---|
-| Tauri | Desktop shell with a web-based UI and native integration options | Are required OS integrations practical across all target platforms? |
-| Electron | Mature desktop ecosystem and broad compatibility | Is its runtime footprint acceptable for a lightweight companion? |
-| Native platform implementations | Direct access to platform capabilities | Is the maintenance cost across three desktop OSes justified? |
+| Desktop runtime | Tauri 2 | Native desktop shell with cross-platform Windows, macOS, and Linux support |
+| UI | React | Familiar component model for a compact, interactive overlay |
+| Language | TypeScript | Typed UI and integration contracts |
+| Frontend tooling | Vite | Lightweight development server and production bundling |
+| Native layer | Rust | Desktop lifecycle, native plugins, and platform-specific integration boundary |
+| Global shortcut | Official Tauri global-shortcut plugin | Supported on Windows, macOS, and Linux |
+| Clipboard | Official Tauri clipboard-manager plugin | Cross-platform approved-text handoff |
+| Initial state | In-memory React state | No persistence requirement for the foundation prototype |
 
-These are candidates, not decisions or endorsements.
+## Runtime requirements
 
-## 3. Intelligence processing
+- Node.js 22 or a compatible supported LTS release for frontend tooling.
+- Current stable Rust toolchain. Tauri's official plugin workspace currently requires Rust 1.94 or newer.
+- Platform-specific Tauri build prerequisites, documented by Tauri for each operating system.
 
-Evaluate:
-- local model/runtime options for privacy and offline capability;
-- optional hosted inference for quality where users explicitly enable it;
-- a provider-neutral interface so the product is not locked to one model vendor;
-- deterministic validation around the model output.
+## Integration decision
 
-The language model must not be the only safeguard against scope expansion. Intent-fidelity checks and user review are product requirements.
+The foundation prototype uses a **user-initiated clipboard handoff** as the safe baseline. It does not pretend that clipboard access alone is equivalent to verified direct insertion into every coding application's composer.
 
-## 4. Speech recognition
+The integration layer will use application-specific adapters. Prefer official extension APIs or accessibility APIs where available. Any keyboard-driven insertion must verify the target and require an explicit user action. Unsupported or uncertain targets must fail safely.
 
-Evaluate local speech recognition first, considering:
-- accuracy across supported languages and accents;
-- resource usage;
-- latency;
-- offline behavior;
-- licensing and redistribution terms;
-- platform compatibility.
+## Processing decision
 
-Cloud speech recognition, if offered, must be clearly disclosed.
+No AI provider, model, speech engine, or remote service is selected in Phase 1. Phase 2 will evaluate local-first processing and optional disclosed cloud inference. Prompt content should not be sent to a service without a clear user-facing disclosure and choice.
 
-## 5. OS integration
+## Why not Electron for the first prototype?
 
-Prototype application detection and text insertion independently on each target OS. Prefer official extension points or accessibility APIs. Treat simulated keyboard input as a fallback with safeguards, not as universal reliability.
+Electron remains a viable alternative, but Tauri is the better initial fit for a lightweight companion with native OS integration. Reconsider only if a measured integration or compatibility blocker outweighs the runtime footprint and native boundary advantages.
 
-## 6. Storage
+## Decision references
 
-Prefer minimal local configuration storage. The MVP should avoid storing raw prompts or audio unless a user-facing feature requires it and the retention behavior is explicit.
+- [Tauri 2 documentation](https://v2.tauri.app/)
+- [Tauri global shortcut plugin](https://v2.tauri.app/plugin/global-shortcut/)
+- [Tauri clipboard manager plugin](https://v2.tauri.app/plugin/clipboard/)
+- [Official Tauri plugin support matrix](https://github.com/tauri-apps/plugins-workspace/tree/v2)
 
-## 7. Cost and licensing constraints
+## Reconsideration triggers
 
-- Prefer permissively licensed open-source dependencies where suitable.
-- Verify each dependency's current license before distribution.
-- Avoid mandatory paid services.
-- Do not advertise unlimited cloud processing unless funding and usage limits make that claim sustainable.
-- Keep external provider integrations optional where practical.
-
-## 8. Decision record template
-
-For each selected technology, record:
-- requirement it satisfies;
-- alternatives considered;
-- cross-platform limitations;
-- privacy and security implications;
-- license and distribution implications;
-- performance and resource impact;
-- maintenance risk;
-- reason for selection.
-
-## 9. Phase 1 exit condition
-
-A stack is selected only after a minimal desktop-shell prototype and a text-insertion feasibility spike have been evaluated on the intended operating systems.
+Revisit this decision only if the prototype reveals a concrete blocker in:
+- required OS-level window behavior;
+- supported application detection and composer targeting;
+- accessibility or text insertion reliability;
+- packaging, signing, or installation on a target OS;
+- resource use that materially harms the user experience.
