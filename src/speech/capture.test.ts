@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodePcm16Base64, resampleTo16k } from "./capture";
+import { encodePcm16Base64, resampleTo16k, splitPcm16IntoBase64Segments } from "./capture";
 
 describe("local speech audio preparation", () => {
   it("resamples one second of 48 kHz audio to 16 kHz", () => {
@@ -24,5 +24,22 @@ describe("local speech audio preparation", () => {
   it("encodes PCM16 bytes as base64", () => {
     const encoded = encodePcm16Base64(new Int16Array([0, 32767, -32768]));
     expect(atob(encoded).length).toBe(6);
+  });
+});
+
+
+describe("long-session transcription segmentation", () => {
+  it("splits audio into ordered segments no longer than the configured duration", () => {
+    const samples = new Int16Array(16_000 * 65);
+    samples.fill(1200);
+    const segments = splitPcm16IntoBase64Segments(samples, 30);
+    expect(segments).toHaveLength(3);
+    expect(atob(segments[0]).length).toBe(16_000 * 30 * 2);
+    expect(atob(segments[1]).length).toBe(16_000 * 30 * 2);
+    expect(atob(segments[2]).length).toBe(16_000 * 5 * 2);
+  });
+
+  it("rejects invalid segment durations", () => {
+    expect(() => splitPcm16IntoBase64Segments(new Int16Array(16_000), 0)).toThrow();
   });
 });
