@@ -13,13 +13,13 @@ type TargetSnapshot = {
 type OverlayState = {
   voiceState: VoiceState;
   notice: string;
-  targetName: string;
+  targetName: string | null;
 };
 
 const initialState: OverlayState = {
   voiceState: "idle",
   notice: "Ready when you are.",
-  targetName: "No target detected"
+  targetName: null
 };
 
 const labels: Record<VoiceState, string> = {
@@ -32,7 +32,6 @@ const labels: Record<VoiceState, string> = {
 
 export default function Overlay() {
   const [state, setState] = useState<OverlayState>(initialState);
-  const [hasTarget, setHasTarget] = useState(false);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -43,11 +42,10 @@ export default function Overlay() {
     void listen<TargetSnapshot | null>("specors-overlay-open", (event) => {
       if (disposed) return;
       const target = event.payload;
-      setHasTarget(Boolean(target));
       setState({
         voiceState: "listening",
         notice: "Starting local microphone capture…",
-        targetName: target?.appName || target?.appId || "No target detected"
+        targetName: target?.appName || target?.appId || null
       });
     }).then((stop) => { if (disposed) stop(); else stopOpen = stop; });
 
@@ -74,7 +72,7 @@ export default function Overlay() {
             <span className={`state-dot ${active ? "pulse" : ""}`} />
             <strong>{labels[state.voiceState]}</strong>
             <span className="separator">/</span>
-            <span className="target-name">{hasTarget ? state.targetName : "SPECORS"}</span>
+            <span className="target-name">{state.targetName || "No target detected"}</span>
           </div>
           <p>{state.notice}</p>
         </div>
