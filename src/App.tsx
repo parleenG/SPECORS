@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
 
 type Screen = "welcome" | "setup" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "review";
@@ -48,6 +49,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>(() => localStorage.getItem("specors-onboarded") === "yes" ? "home" : "welcome");
   const [destination, setDestination] = useState<Destination>((localStorage.getItem("specors-destination") as Destination) || "Cursor");
   const [draft, setDraft] = useState("");
+  const [preparedPrompt, setPreparedPrompt] = useState<PreparedPrompt | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
   const [showSettings, setShowSettings] = useState(false);
@@ -84,7 +86,7 @@ export default function App() {
       if (isTauri()) await writeText(draft);
       else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(draft);
       else throw new Error("Clipboard unavailable");
-      setNotice("Original request copied. Prompt refinement and direct insertion arrive in Phase 2.");
+      setNotice("Prepared prompt copied. Review it in your coding app before submitting.");
     } catch {
       setNotice("Couldn't access the clipboard. Your request is still safe in this window.");
     }
@@ -165,9 +167,21 @@ export default function App() {
 
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
-          <textarea id="idea" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
-          <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={copyRequest} disabled={!draft.trim()}>Copy request <Icon name="arrow" size={15}/></button></div>
+          <textarea id="idea" value={draft} onChange={(event) => { setDraft(event.target.value); setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={prepareDraft} disabled={!draft.trim()}>Prepare prompt <Icon name="arrow" size={15}/></button></div>
         </div>
+        {preparedPrompt && <section className="input-panel prompt-review" aria-live="polite">
+          <div className="input-panel-top"><label>SPECORS PROMPT REVIEW</label><span>{preparedPrompt.fidelity.representedRequirementCount}/{preparedPrompt.fidelity.sourceRequirementCount} REQUIREMENTS MAPPED</span></div>
+          {preparedPrompt.analysis.clarifications.length > 0 ? <div className="clarification-list">
+            <strong>One detail needs your attention</strong>
+            {preparedPrompt.analysis.clarifications.map((item) => <p key={item.id}>{item.message}</p>)}
+            <small>SPECORS will not guess or expand your request. Edit your wording above to resolve this before copying.</small>
+          </div> : <pre className="prepared-prompt">{preparedPrompt.prompt}</pre>}
+          <div className="input-panel-bottom">
+            <span><Icon name="shield" size={14}/> Source wording retained · local processing only</span>
+            <button className="secondary-button" onClick={copyRequest} disabled={!preparedPrompt.analysis.isActionable || !preparedPrompt.fidelity.passed}>Copy prepared prompt <Icon name="arrow" size={15}/></button>
+          </div>
+        </section>}
         <div className="home-footer"><span><i/> {notice}</span><button onClick={() => setShowSettings(true)}>Preferences <Icon name="chevron" size={13}/></button></div>
       </section>}
 
