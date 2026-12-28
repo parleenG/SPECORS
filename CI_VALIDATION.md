@@ -10,6 +10,8 @@ For each operating system it:
 3. runs strict TypeScript project checks with `npm run check`;
 4. builds the Tauri desktop bundle with `npm run tauri -- build`.
 
+The native bundle includes the SPECORS application icon from `src-tauri/icons/icon.png`.
+
 ## Manual checks still required
 
 Automated compilation cannot prove window focus, global shortcut behavior, accessibility permissions, or insertion into a specific third-party composer. Those checks require running the app on the target operating systems and testing each supported application adapter.
