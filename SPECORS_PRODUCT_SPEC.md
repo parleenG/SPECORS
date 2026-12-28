@@ -13,7 +13,7 @@ SPECORS optimizes expression, not intention. It must never silently expand scope
 1. The user activates SPECORS with the configurable global shortcut or the optional wake phrase **"Hey Spec"**.
 2. After activation, microphone capture starts automatically when microphone permission and the local speech model are ready. No push-to-talk action is required.
 3. The compact always-on-top overlay appears and shows an unmistakable listening indicator and live transcription.
-4. Voice activity detection identifies the end of the user's turn after a configurable period of silence. The user can also explicitly stop or cancel.
+4. The listening session remains active through pauses of any length. Silence never ends or deactivates the session. The user explicitly finishes with a voice command, shortcut, or visible finish control, and can cancel at any time.
 5. Local speech recognition produces the source transcript.
 6. A local language model converts the transcript into concise software-engineering language while preserving every expressed requirement, exclusion, constraint, and intended outcome.
 7. If a material ambiguity exists, SPECORS asks a short clarification. It must not guess.
@@ -61,7 +61,7 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 
 - Wake-word detection: local and optional.
 - Speech recognition: local, multilingual where supported, with chunked long-session processing.
-- Voice activity detection: local silence-based end-of-turn detection with configurable thresholds and a manual stop/cancel fallback.
+- Session completion: explicit user command, shortcut, or visible finish control only. Silence detection may inform live UI feedback but must never end the session.
 - Text-to-speech: current implementation uses an installed local system voice through the desktop webview speech engine, with a silent-mode preference. Dedicated bundled voice selection and detailed voice controls remain future work.
 - Spoken status should be concise and interruptible.
 - The application must never imply that it is listening when the microphone is not active.
@@ -91,7 +91,7 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 - No arbitrary fixed 45-second user-visible recording cutoff; long requests are segmented and processed without losing order.
 - Wake phrase and shortcut both activate the same voice session flow.
 - Activation starts listening automatically when permissions and local models are ready.
-- Silence-based completion works without requiring push-to-talk, with a manual stop/cancel option.
+- Arbitrarily long thinking pauses do not end the session; only an explicit finish command/control ends capture.
 - The overlay visibly reflects actual microphone and processing state.
 - Prompt rewriting improves engineering expression without introducing unsupported scope.
 - Ambiguous requests trigger concise clarification instead of guessing.
