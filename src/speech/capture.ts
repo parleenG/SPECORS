@@ -1,38 +1,6 @@
 const TARGET_RATE = 16_000;
 const TRANSCRIPTION_CHUNK_SECONDS = 30;
 
-export class SilenceTurnDetector {
-  private speechDetected = false;
-  private silenceStartedAt: number | null = null;
-  private completed = false;
-
-  constructor(
-    private readonly threshold = 0.018,
-    private readonly silenceDurationMs = 1_400,
-  ) {
-    if (!Number.isFinite(threshold) || threshold <= 0 || !Number.isFinite(silenceDurationMs) || silenceDurationMs < 100) {
-      throw new Error("Invalid voice activity detection settings.");
-    }
-  }
-
-  observe(samples: Float32Array, now: number): boolean {
-    if (this.completed || samples.length === 0) return false;
-    let energy = 0;
-    for (let index = 0; index < samples.length; index += 1) energy += samples[index] * samples[index];
-    const rms = Math.sqrt(energy / samples.length);
-    if (rms >= this.threshold) {
-      this.speechDetected = true;
-      this.silenceStartedAt = null;
-      return false;
-    }
-    if (!this.speechDetected) return false;
-    this.silenceStartedAt ??= now;
-    if (now - this.silenceStartedAt < this.silenceDurationMs) return false;
-    this.completed = true;
-    return true;
-  }
-}
-
 export function resampleTo16k(input: Float32Array, sourceRate: number): Int16Array {
   if (!Number.isFinite(sourceRate) || sourceRate <= 0) {
     throw new Error("The microphone returned an invalid sample rate.");
@@ -89,12 +57,8 @@ export class MicrophoneCapture {
   private chunks: Float32Array[] = [];
   private sampleCount = 0;
   private disposed = false;
-  private turnDetector = new SilenceTurnDetector();
-  private silenceCallback: (() => void) | null = null;
-  private silenceCallbackFired = false;
 
-  async start(onTurnComplete?: () => void): Promise<void> {
-    this.silenceCallback = onTurnComplete ?? null;
+  async start(): Promise<void> {
     if (this.disposed) throw new Error("This microphone session has already ended.");
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone capture is unavailable in this desktop environment.");
@@ -125,14 +89,6 @@ export class MicrophoneCapture {
         this.chunks.push(copy);
         this.sampleCount += copy.length;
 
-        if (this.silenceCallback && !this.silenceCallbackFired) {
-          if (this.turnDetector.observe(input, performance.now())) {
-            this.silenceCallbackFired = true;
-            const complete = this.silenceCallback;
-            this.silenceCallback = null;
-            queueMicrotask(() => complete?.());
-          }
-        }
       };
 
       this.source.connect(this.processor);
@@ -169,7 +125,6 @@ export class MicrophoneCapture {
 
   dispose(): void {
     this.disposed = true;
-    this.silenceCallback = null;
     if (this.processor) {
       this.processor.onaudioprocess = null;
       this.processor.disconnect();
