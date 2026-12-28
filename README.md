@@ -93,3 +93,5 @@ See [SPECORS_PRODUCT_SPEC.md](./SPECORS_PRODUCT_SPEC.md) for the complete produc
 
 
 The desktop activation shortcut now starts microphone capture automatically when the offline speech model is installed. Local voice activity detection ends a spoken turn after approximately 1.4 seconds of detected silence; users can still stop capture manually. This first implementation uses a fixed local energy threshold and is not yet a calibrated, noise-robust VAD.
+
+SPECORS can now provide optional spoken status feedback using an installed local system voice through the desktop webview speech engine. It does not download or call a cloud TTS provider. Voice feedback can be disabled in Preferences; availability depends on installed operating-system voices.
