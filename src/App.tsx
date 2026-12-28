@@ -50,7 +50,6 @@ export default function App() {
   const [draft, setDraft] = useState("");
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
-  const [position, setPosition] = useState("top");
   const [showSettings, setShowSettings] = useState(false);
   const [demoStep, setDemoStep] = useState(0);
 
