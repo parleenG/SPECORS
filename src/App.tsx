@@ -60,7 +60,6 @@ export default function App() {
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const captureRef = useRef<MicrophoneCapture | null>(null);
-  const captureTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => { localStorage.setItem("specors-destination", destination); }, [destination]);
 
@@ -79,7 +78,6 @@ export default function App() {
     return () => {
       disposed = true;
       unlisten?.();
-      if (captureTimeoutRef.current !== null) window.clearTimeout(captureTimeoutRef.current);
       captureRef.current?.dispose();
       captureRef.current = null;
     };
@@ -87,7 +85,7 @@ export default function App() {
 
   const stateLabel = useMemo(() => ({
     idle: "Ready when you are",
-    listening: "Listening locally · press to stop",
+    listening: "Listening locally · no fixed recording timer",
     thinking: "Transcribing on this device",
     review: "Transcript ready · review before preparing",
   }[voiceState]), [voiceState]);
@@ -121,18 +119,19 @@ export default function App() {
   }
 
   async function stopCapture() {
-    if (captureTimeoutRef.current !== null) {
-      window.clearTimeout(captureTimeoutRef.current);
-      captureTimeoutRef.current = null;
-    }
     const capture = captureRef.current;
     if (!capture) return;
     captureRef.current = null;
     setVoiceState("thinking");
     setNotice("Transcribing locally. Your recording is not uploaded.");
     try {
-      const pcmBase64 = await capture.stop();
-      const transcript = await invoke<string>("transcribe_audio", { pcmBase64 });
+      const audioChunks = await capture.stop();
+      const transcriptParts: string[] = [];
+      for (let index = 0; index < audioChunks.length; index += 1) {
+        setNotice(`Transcribing locally · segment ${index + 1} of ${audioChunks.length}`);
+        transcriptParts.push(await invoke<string>("transcribe_audio", { pcmBase64: audioChunks[index] }));
+      }
+      const transcript = transcriptParts.join(" ").trim();
       setDraft((current) => [current.trim(), transcript.trim()].filter(Boolean).join(current.trim() ? " " : ""));
       setPreparedPrompt(null);
       setVoiceState("review");
@@ -164,8 +163,7 @@ export default function App() {
         return;
       }
       setVoiceState("listening");
-      setNotice("Listening on this device. Press the microphone again to finish.");
-      captureTimeoutRef.current = window.setTimeout(() => { void stopCapture(); }, 45_000);
+      setNotice("Listening on this device. Select the stop control when you have finished speaking.");
     } catch (error) {
       capture.dispose();
       if (captureRef.current === capture) captureRef.current = null;
@@ -265,12 +263,12 @@ export default function App() {
           <div className="floating-pill">
             <div className="pill-leading"><span className="pill-status"/><span className="pill-brand">SPECORS</span></div>
             <div className="pill-center">
-              {voiceState === "idle" ? <><span className="pill-hint">Tap the mic to talk</span><Waveform variant="dots"/></> :
+              {voiceState === "idle" ? <><span className="pill-hint">Start speaking</span><Waveform variant="dots"/></> :
                 voiceState === "listening" ? <><span className="pill-hint accent-text">Listening to your idea</span><Waveform variant="bars"/></> :
                 voiceState === "thinking" ? <><span className="pill-hint accent-text">Transcribing locally</span><span className="thinking-dots"><i/><i/><i/></span></> :
                 <><span className="pill-hint accent-text">Transcript ready</span><Icon name="check" size={17}/></>}
             </div>
-            <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "Stop recording and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
+            <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "Finish recording and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
           </div>
           <div className="stage-caption"><span className="caption-line"/><span>{stateLabel}</span><span className="caption-line"/></div>
           <div className="preview-disclaimer">Offline transcription · audio is processed on this device</div>
