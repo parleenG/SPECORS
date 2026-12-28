@@ -193,10 +193,26 @@ export default function App() {
       if (captureModeRef.current === "approval") {
         const approval = classifyApprovalResponse(transcript);
         if (approval === "approve") {
-          setVoiceState("review");
-          setNotice("Approval received. Direct app insertion is not implemented yet; using the standalone copy fallback.");
-          speakStatus("Approval received. Direct insertion is not available yet, so I will copy your prepared prompt for you.");
-          await copyRequest();
+          if (activeTarget && preparedPrompt && isTauri()) {
+            try {
+              await invoke("insert_approved_text", {
+                snapshot: activeTarget,
+                text: preparedPrompt.prompt,
+                approved: true,
+              });
+              setVoiceState("review");
+              setNotice("Prompt typed into the previously focused window. SPECORS did not submit it; review it and press Send yourself.");
+              speakStatus("Your prompt has been typed. Please review it in your coding app and press send when ready.");
+            } catch (error) {
+              setVoiceState("review");
+              setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "Safe insertion could not be verified. Your prompt remains here; use Copy prepared prompt if you want the fallback.");
+              speakStatus("I could not safely type into that window. Your prompt is still available in SPECORS.");
+            }
+          } else {
+            setVoiceState("review");
+            setNotice("No external target was captured. Approval received; use Copy prepared prompt for the standalone handoff.");
+            speakStatus("No target window was detected. You can copy the prepared prompt from SPECORS.");
+          }
         } else if (approval === "decline") {
           captureModeRef.current = "request";
           const additionalSpeech = stripApprovalControlPhrase(transcript);
@@ -299,8 +315,9 @@ export default function App() {
 
   function askForApproval() {
     const targetName = activeTarget?.appName || activeTarget?.appId || destination;
-    const targetDescription = activeTarget ? `the active application ${targetName}` : destination;
-    const question = `Sir, direct typing into ${targetDescription} is not available in this build yet. May I copy the prepared prompt for you? Say yes, or say not yet to continue speaking.`;
+    const question = activeTarget
+      ? `May I type the prepared prompt into the currently focused window in ${targetName}? Make sure its prompt box is selected. I will not press send. Say yes, or say not yet to continue speaking.`
+      : `I could not identify an external target window. May I copy the prepared prompt instead? Say yes, or say not yet to continue speaking.`;
     if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
       captureModeRef.current = "approval";
       voiceStateRef.current = "confirming";
