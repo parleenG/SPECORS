@@ -104,6 +104,7 @@ export class MicrophoneCapture {
   private pendingSegments = 0;
   private segmentIndex = 0;
   private sampleRate = TARGET_RATE;
+  private resolveWorkletFlush: (() => void) | null = null;
 
   async start(
     onTurnComplete?: () => void,
@@ -144,11 +145,15 @@ export class MicrophoneCapture {
       this.mute = this.context.createGain();
       this.mute.gain.value = 0;
 
-      this.processor.port.onmessage = (event: MessageEvent<Float32Array>) => {
-        if (this.stopped || this.disposed) return;
-        const input = event.data;
-        if (!(input instanceof Float32Array)) return;
-        this.processAudioSamples(input);
+      this.processor.port.onmessage = (event: MessageEvent<Float32Array | { type: string }>) => {
+        if (event.data instanceof Float32Array) {
+          if (!this.stopped && !this.disposed) this.processAudioSamples(event.data);
+          return;
+        }
+        if (event.data?.type === "flushed") {
+          this.resolveWorkletFlush?.();
+          this.resolveWorkletFlush = null;
+        }
       };
 
       this.source.connect(this.processor);
@@ -162,6 +167,7 @@ export class MicrophoneCapture {
 
   async stop(): Promise<string[]> {
     if (this.disposed) throw new Error("This microphone session has already ended.");
+    await this.flushWorkletBuffer();
     this.stopped = true;
     this.disconnectGraph();
     this.flushSegment();
@@ -171,6 +177,15 @@ export class MicrophoneCapture {
       throw new Error("That recording was too short. Try speaking for a little longer.");
     }
     return transcripts;
+  }
+
+  private async flushWorkletBuffer(): Promise<void> {
+    const processor = this.processor;
+    if (!processor || this.disposed) return;
+    await new Promise<void>((resolve) => {
+      this.resolveWorkletFlush = resolve;
+      processor.port.postMessage({ type: "flush" });
+    });
   }
 
   private processAudioSamples(input: Float32Array): void {
@@ -257,6 +272,8 @@ export class MicrophoneCapture {
     this.sampleCount = 0;
     this.transcriptions = [];
     this.pendingSegments = 0;
+    this.resolveWorkletFlush?.();
+    this.resolveWorkletFlush = null;
     this.onTurnComplete = null;
     this.onSegment = null;
   }
