@@ -1,0 +1,243 @@
+export type RequirementKind = "goal" | "requirement" | "constraint" | "exclusion" | "context";
+
+export interface SourceRequirement {
+  id: string;
+  text: string;
+  kind: RequirementKind;
+  sourceIndex: number;
+}
+
+export interface Clarification {
+  id: string;
+  message: string;
+  reason: "missing-target" | "ambiguous-reference" | "conflict" | "underspecified-goal";
+  relatedRequirementIds: string[];
+}
+
+export interface IntentAnalysis {
+  original: string;
+  normalized: string;
+  goal: string | null;
+  requirements: SourceRequirement[];
+  clarifications: Clarification[];
+  duplicateCount: number;
+  isActionable: boolean;
+}
+
+export interface PromptSection {
+  heading: string;
+  requirementIds: string[];
+  lines: string[];
+}
+
+export interface PreparedPrompt {
+  original: string;
+  prompt: string;
+  analysis: IntentAnalysis;
+  sections: PromptSection[];
+  fidelity: {
+    sourceRequirementCount: number;
+    representedRequirementCount: number;
+    unsupportedAdditions: string[];
+    passed: boolean;
+  };
+}
+
+const EXCLUSION = /\b(do not|don't|dont|never|avoid|without|exclude|remove|no longer)\b/i;
+const CONSTRAINT = /\b(keep|preserve|retain|must|only|exactly|at least|at most|use|using|don't change|do not change)\b/i;
+const CONTEXT = /\b(currently|currently uses|existing|already|for example|such as|because|context:|background:)\b/i;
+const ACTION = /\b(build|create|make|add|implement|fix|change|update|improve|refactor|remove|design|write|generate|convert|integrate|support|explain|analy[sz]e|help|turn|keep|preserve)\b/i;
+const VAGUE_GOAL = /\b(make it better|make this better|improve it|fix it|make it good|make it modern|make it professional|make it faster|make it secure|make it user[- ]friendly)\b/i;
+const AMBIGUOUS_REFERENCE = /\b(it|this|that|they|them|the issue|the bug|the problem)\b/i;
+const CONFLICT_PATTERNS: Array<[RegExp, RegExp, string]> = [
+  [/\b(use|build with|implement in)\s+(typescript|ts)\b/i, /\b(use|build with|implement in)\s+(javascript|js)\b/i, "The request names both TypeScript and JavaScript as implementation choices."],
+  [/\b(keep|preserve|retain)\b[^.\n]*\b(layout|design|structure)\b/i, /\b(replace|redesign|rebuild)\b[^.\n]*\b(layout|design|structure)\b/i, "The request appears to both preserve and replace the same design or structure."],
+  [/\b(do not|don't|never)\s+add\b/i, /\b(add|include|introduce)\b/i, "The request appears to both prohibit and request adding something."]
+];
+
+function cleanLine(value: string): string {
+  return value.replace(/^\s*(?:[-*•]+|\d+[.)])\s*/, "").replace(/\s+/g, " ").trim();
+}
+
+function splitRequirements(input: string): string[] {
+  return input
+    .replace(/\r\n?/g, "\n")
+    .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9])/)
+    .map(cleanLine)
+    .filter(Boolean);
+}
+
+function normalizedKey(value: string): string {
+  return value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function classify(text: string, index: number): RequirementKind {
+  if (index === 0 && ACTION.test(text) && !EXCLUSION.test(text)) return "goal";
+  if (EXCLUSION.test(text)) return "exclusion";
+  if (CONSTRAINT.test(text)) return "constraint";
+  if (CONTEXT.test(text)) return "context";
+  return "requirement";
+}
+
+function hasConcreteSubject(text: string): boolean {
+  const words = text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.length >= 4 && !/^(it|this|that|they|them)\b/i.test(text);
+}
+
+function findClarifications(requirements: SourceRequirement[]): Clarification[] {
+  const questions: Clarification[] = [];
+  const joined = requirements.map((item) => item.text).join(" ");
+  const first = requirements[0];
+
+  if (first && VAGUE_GOAL.test(first.text) && !requirements.some((item) => item.kind === "context")) {
+    questions.push({
+      id: "clarify-goal",
+      message: "What specific part should change, and what would a successful result look like?",
+      reason: "underspecified-goal",
+      relatedRequirementIds: [first.id]
+    });
+  } else if (first && !hasConcreteSubject(first.text) && !ACTION.test(first.text)) {
+    questions.push({
+      id: "clarify-target",
+      message: "What should SPECORS help you change or create?",
+      reason: "missing-target",
+      relatedRequirementIds: [first.id]
+    });
+  }
+
+  requirements.forEach((item) => {
+    if (AMBIGUOUS_REFERENCE.test(item.text) && /\b(it|this|that|they|them)\b/i.test(item.text) && !hasConcreteSubject(item.text)) {
+      questions.push({
+        id: `clarify-reference-${item.id}`,
+        message: `What does “${item.text.match(/\b(it|this|that|they|them)\b/i)?.[0] ?? "this"}” refer to here?`,
+        reason: "ambiguous-reference",
+        relatedRequirementIds: [item.id]
+      });
+    }
+  });
+
+  for (const [left, right, message] of CONFLICT_PATTERNS) {
+    const leftMatch = requirements.find((item) => left.test(item.text));
+    const rightMatch = requirements.find((item) => right.test(item.text));
+    if (leftMatch && rightMatch) {
+      questions.push({
+        id: `conflict-${questions.length + 1}`,
+        message,
+        reason: "conflict",
+        relatedRequirementIds: [leftMatch.id, rightMatch.id]
+      });
+    }
+  }
+
+  // Avoid asking duplicate questions when the same phrase occurs in multiple clauses.
+  const seen = new Set<string>();
+  return questions.filter((question) => {
+    const key = normalizedKey(question.message);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * Local, deterministic extraction. It never calls a model or sends content over the network.
+ * It deliberately preserves source wording until a separately disclosed refinement provider
+ * is configured and the user approves that processing.
+ */
+export function analyzeIntent(input: string): IntentAnalysis {
+  const original = input;
+  const normalized = input.replace(/\r\n?/g, "\n").split("\n").map((line) => line.trim()).filter(Boolean).join("\n");
+  const clauses = splitRequirements(normalized);
+  const seen = new Set<string>();
+  let duplicateCount = 0;
+
+  const requirements = clauses.flatMap((text, sourceIndex) => {
+    const key = normalizedKey(text);
+    if (!key || seen.has(key)) {
+      duplicateCount += 1;
+      return [];
+    }
+    seen.add(key);
+    return [{
+      id: `R${requirementsLengthPlaceholder()}`,
+      text,
+      kind: classify(text, sourceIndex),
+      sourceIndex
+    }];
+  });
+
+  // Re-index after exact duplicate removal so IDs are stable and contiguous.
+  requirements.forEach((item, index) => { item.id = `R${index + 1}`; });
+  const goal = requirements.find((item) => item.kind === "goal")?.text ?? requirements[0]?.text ?? null;
+  const clarifications = findClarifications(requirements);
+
+  return {
+    original,
+    normalized,
+    goal,
+    requirements,
+    clarifications,
+    duplicateCount,
+    isActionable: requirements.length > 0 && clarifications.length === 0
+  };
+}
+
+function requirementsLengthPlaceholder(): number {
+  // Replaced immediately after extraction; this keeps object construction side-effect free.
+  return 0;
+}
+
+function sectionFor(kind: RequirementKind): string {
+  if (kind === "goal") return "Goal";
+  if (kind === "constraint" || kind === "exclusion") return "Constraints and exclusions";
+  if (kind === "context") return "Context supplied";
+  return "Requirements";
+}
+
+export function validateFidelity(analysis: IntentAnalysis, sections: PromptSection[]) {
+  const represented = new Set(sections.flatMap((section) => section.requirementIds));
+  const missing = analysis.requirements.filter((item) => !represented.has(item.id));
+  const unsupportedAdditions: string[] = [];
+  const representedRequirementCount = analysis.requirements.length - missing.length;
+
+  return {
+    sourceRequirementCount: analysis.requirements.length,
+    representedRequirementCount,
+    unsupportedAdditions,
+    passed: missing.length === 0 && unsupportedAdditions.length === 0
+  };
+}
+
+export function preparePrompt(input: string): PreparedPrompt {
+  const analysis = analyzeIntent(input);
+  const grouped = new Map<string, SourceRequirement[]>();
+
+  for (const requirement of analysis.requirements) {
+    const heading = sectionFor(requirement.kind);
+    const group = grouped.get(heading) ?? [];
+    group.push(requirement);
+    grouped.set(heading, group);
+  }
+
+  const sections: PromptSection[] = Array.from(grouped.entries()).map(([heading, items]) => ({
+    heading,
+    requirementIds: items.map((item) => item.id),
+    lines: items.map((item) => item.text)
+  }));
+
+  const fidelity = validateFidelity(analysis, sections);
+  const lines = [
+    "Please work from the request below. Preserve its intent and scope.",
+    ...sections.flatMap((section) => ["", `${section.heading}:`, ...section.lines.map((line) => `- ${line}`)]),
+    "",
+    "Do not introduce requirements that are not stated above. If a material detail is unclear, ask before making assumptions."
+  ];
+
+  return {
+    original: input,
+    prompt: lines.join("\n").trim(),
+    analysis,
+    sections,
+    fidelity
+  };
+}
