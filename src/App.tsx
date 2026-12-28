@@ -166,10 +166,8 @@ export default function App() {
       }
       const transcript = transcriptParts.join(" ").trim();
       if (captureModeRef.current === "approval") {
-        const answer = transcript.toLowerCase();
-        const approved = /\b(yes|yeah|yep|sure|go ahead|you can|do it|okay|ok)\b/.test(answer);
-        const declined = /\b(no|not yet|wait|hold on|keep listening|continue|not now)\b/.test(answer);
-        if (approved) {
+        const approval = classifyApprovalResponse(transcript);
+        if (approval === "approve") {
           setVoiceState("review");
           setNotice("Approval received. Direct app insertion is not implemented yet; using the standalone copy fallback.");
           speakStatus("Approval received. Direct insertion is not available yet, so I will copy your prepared prompt for you.");
