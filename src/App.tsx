@@ -187,12 +187,7 @@ export default function App() {
     setVoiceState("thinking");
     setNotice("Transcribing locally. Your recording is not uploaded.");
     try {
-      const audioChunks = await capture.stop();
-      const transcriptParts: string[] = [];
-      for (let index = 0; index < audioChunks.length; index += 1) {
-        setNotice(`Transcribing locally · segment ${index + 1} of ${audioChunks.length}`);
-        transcriptParts.push(await invoke<string>("transcribe_audio", { pcmBase64: audioChunks[index] }));
-      }
+      const transcriptParts = await capture.stop();
       const transcript = transcriptParts.join(" ").trim();
       if (captureModeRef.current === "approval") {
         const approval = classifyApprovalResponse(transcript);
@@ -260,9 +255,15 @@ export default function App() {
     captureRef.current = capture;
     setNotice("Waiting for microphone permission…");
     try {
-      await capture.start(() => {
-        if (captureRef.current === capture) void stopCapture();
-      });
+      await capture.start(
+        () => {
+          if (captureRef.current === capture) void stopCapture();
+        },
+        async (pcmBase64, index) => {
+          setNotice(`Transcribing locally · segment ${index} (recording continues)`);
+          return invoke<string>("transcribe_audio", { pcmBase64 });
+        },
+      );
       if (captureRef.current !== capture) {
         capture.dispose();
         return;
