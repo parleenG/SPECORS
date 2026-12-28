@@ -151,23 +151,22 @@ export function analyzeIntent(input: string): IntentAnalysis {
   const seen = new Set<string>();
   let duplicateCount = 0;
 
-  const requirements = clauses.flatMap((text, sourceIndex) => {
+  const requirements: SourceRequirement[] = [];
+  clauses.forEach((text, sourceIndex) => {
     const key = normalizedKey(text);
     if (!key || seen.has(key)) {
       duplicateCount += 1;
-      return [];
+      return;
     }
     seen.add(key);
-    return [{
-      id: `R${requirementsLengthPlaceholder()}`,
+    requirements.push({
+      id: "R" + (requirements.length + 1),
       text,
       kind: classify(text, sourceIndex),
       sourceIndex
-    }];
+    });
   });
 
-  // Re-index after exact duplicate removal so IDs are stable and contiguous.
-  requirements.forEach((item, index) => { item.id = `R${index + 1}`; });
   const goal = requirements.find((item) => item.kind === "goal")?.text ?? requirements[0]?.text ?? null;
   const clarifications = findClarifications(requirements);
 
@@ -195,11 +194,27 @@ function sectionFor(kind: RequirementKind): string {
 }
 
 export function validateFidelity(analysis: IntentAnalysis, sections: PromptSection[]) {
-  const represented = new Set(sections.flatMap((section) => section.requirementIds));
-  const missing = analysis.requirements.filter((item) => !represented.has(item.id));
+  const sourceById = new Map(analysis.requirements.map((item) => [item.id, item.text]));
+  const represented = new Set<string>();
   const unsupportedAdditions: string[] = [];
-  const representedRequirementCount = analysis.requirements.length - missing.length;
 
+  for (const section of sections) {
+    section.requirementIds.forEach((id, index) => {
+      const sourceText = sourceById.get(id);
+      const outputText = section.lines[index];
+      if (!sourceText || outputText !== sourceText) {
+        if (outputText) unsupportedAdditions.push(outputText);
+        return;
+      }
+      represented.add(id);
+    });
+    if (section.lines.length > section.requirementIds.length) {
+      unsupportedAdditions.push(...section.lines.slice(section.requirementIds.length));
+    }
+  }
+
+  const missing = analysis.requirements.filter((item) => !represented.has(item.id));
+  const representedRequirementCount = analysis.requirements.length - missing.length;
   return {
     sourceRequirementCount: analysis.requirements.length,
     representedRequirementCount,
