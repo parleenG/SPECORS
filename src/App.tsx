@@ -11,6 +11,7 @@ type Screen = "welcome" | "setup" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
 type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
 type SpeechModelStatus = { installed: boolean; sizeBytes: number | null };
+type TargetSnapshot = { windowId: string | null; title: string; appId: string; appName: string | null; processId: number | null };
 
 const destinations: { name: Destination; detail: string; mark: string }[] = [
   { name: "Cursor", detail: "AI-first code editor", mark: "C" },
@@ -62,6 +63,7 @@ export default function App() {
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
+  const [activeTarget, setActiveTarget] = useState<TargetSnapshot | null>(null);
   const captureRef = useRef<MicrophoneCapture | null>(null);
   const speechModelRef = useRef(speechModel);
   const voiceStateRef = useRef(voiceState);
@@ -82,8 +84,9 @@ export default function App() {
     void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
       .then((stop) => { if (disposed) stop(); else unlisten = stop; })
       .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
-    void listen("specors-activate", () => {
+    void listen<TargetSnapshot | null>("specors-activate", (event) => {
       if (!disposed) {
+        setActiveTarget(event.payload);
         setScreen("home");
         window.setTimeout(() => { void startCapture(); }, 120);
       }
@@ -209,7 +212,8 @@ export default function App() {
         speakStatus("I need one clarification before this prompt is ready. Please review the overlay.");
       } else {
         setVoiceState("confirming");
-        setNotice(`Prompt prepared. Asking permission to use the copy fallback for ${destination}.`);
+        const targetName = activeTarget?.appName || activeTarget?.appId || destination;
+        setNotice(`Prompt prepared. Active target: ${targetName}. Asking permission to use the copy fallback.`);
         askForApproval();
       }
     } catch (error) {
@@ -250,7 +254,9 @@ export default function App() {
   }
 
   function askForApproval() {
-    const question = `Sir, direct typing into ${destination} is not available in this build yet. May I copy the prepared prompt for you? Say yes, or say not yet to continue speaking.`;
+    const targetName = activeTarget?.appName || activeTarget?.appId || destination;
+    const targetDescription = activeTarget ? `the active application ${targetName}` : destination;
+    const question = `Sir, direct typing into ${targetDescription} is not available in this build yet. May I copy the prepared prompt for you? Say yes, or say not yet to continue speaking.`;
     if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
       captureModeRef.current = "approval";
       voiceStateRef.current = "confirming";
