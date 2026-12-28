@@ -26,7 +26,7 @@ Phase 1 boundary:
 
 Deliverables:
 - [x] Local typed-input analysis pipeline.
-- [ ] Voice capture and transcription.
+- [ ] Voice capture and transcription (implemented in PR #4; awaiting cross-platform CI and runtime verification).
 - [x] Initial intent and requirement extraction.
 - [x] Initial ambiguity and contradiction detection.
 - [x] Structured prompt generation with source wording preserved.
