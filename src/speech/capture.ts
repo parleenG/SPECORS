@@ -57,8 +57,13 @@ export class MicrophoneCapture {
   private chunks: Float32Array[] = [];
   private sampleCount = 0;
   private disposed = false;
+  private speechDetected = false;
+  private silenceStartedAt: number | null = null;
+  private silenceCallback: (() => void) | null = null;
+  private silenceCallbackFired = false;
 
-  async start(): Promise<void> {
+  async start(onTurnComplete?: () => void): Promise<void> {
+    this.silenceCallback = onTurnComplete ?? null;
     if (this.disposed) throw new Error("This microphone session has already ended.");
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone capture is unavailable in this desktop environment.");
@@ -88,6 +93,25 @@ export class MicrophoneCapture {
         const copy = new Float32Array(input);
         this.chunks.push(copy);
         this.sampleCount += copy.length;
+
+        if (this.silenceCallback && !this.silenceCallbackFired) {
+          let energy = 0;
+          for (let index = 0; index < input.length; index += 1) energy += input[index] * input[index];
+          const rms = Math.sqrt(energy / Math.max(1, input.length));
+          const now = performance.now();
+          if (rms >= 0.018) {
+            this.speechDetected = true;
+            this.silenceStartedAt = null;
+          } else if (this.speechDetected) {
+            this.silenceStartedAt ??= now;
+            if (now - this.silenceStartedAt >= 1400) {
+              this.silenceCallbackFired = true;
+              const complete = this.silenceCallback;
+              this.silenceCallback = null;
+              queueMicrotask(() => complete?.());
+            }
+          }
+        }
       };
 
       this.source.connect(this.processor);
@@ -124,6 +148,7 @@ export class MicrophoneCapture {
 
   dispose(): void {
     this.disposed = true;
+    this.silenceCallback = null;
     if (this.processor) {
       this.processor.onaudioprocess = null;
       this.processor.disconnect();
