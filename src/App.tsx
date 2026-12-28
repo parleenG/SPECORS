@@ -1,92 +1,189 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 
-const starterText = "";
+type Screen = "welcome" | "setup" | "home";
+type VoiceState = "idle" | "listening" | "thinking" | "review";
+type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
+
+const destinations: { name: Destination; detail: string; mark: string }[] = [
+  { name: "Cursor", detail: "AI-first code editor", mark: "C" },
+  { name: "VS Code", detail: "Visual Studio Code", mark: "V" },
+  { name: "Windsurf", detail: "Agentic development editor", mark: "W" },
+  { name: "Other", detail: "Choose this later", mark: "↗" },
+];
+
+function Icon({ name, size = 18 }: { name: string; size?: number }) {
+  const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
+  const paths: Record<string, React.ReactNode> = {
+    mic: <><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></>,
+    wave: <><path d="M3 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4"/></>,
+    arrow: <><path d="M5 12h14m-6-6 6 6-6 6"/></>,
+    check: <path d="m5 12 4 4L19 6"/>,
+    close: <path d="m6 6 12 12M18 6 6 18"/>,
+    settings: <><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.1 1.9-1.8 1.8-1.9-1.1-.1-.1a7.7 7.7 0 0 1-1.7.7l-.5 2.1h-2.6l-.5-2.1a7.7 7.7 0 0 1-1.7-.7l-.1.1-1.9 1.1-1.8-1.8 1.1-1.9.1-.1a7.7 7.7 0 0 1-.7-1.7l-2.1-.5v-2.6l2.1-.5a7.7 7.7 0 0 1 .7-1.7l-.1-.1-1.1-1.9 1.8-1.8 1.9 1.1.1.1a7.7 7.7 0 0 1 1.7-.7l.5-2.1h2.6l.5 2.1a7.7 7.7 0 0 1 1.7.7l.1-.1 1.9-1.1 1.8 1.8-1.1 1.9-.1.1a7.7 7.7 0 0 1 .7 1.7l2.1.5v2.6l-2.1.5a7.7 7.7 0 0 1-.7 1.7Z"/></>,
+    command: <><rect x="4" y="4" width="6" height="6" rx="2"/><rect x="14" y="4" width="6" height="6" rx="2"/><rect x="4" y="14" width="6" height="6" rx="2"/><rect x="14" y="14" width="6" height="6" rx="2"/></>,
+    cursor: <path d="m5 3 14 10-7 1-3 7L5 3Z"/>,
+    shield: <><path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></>,
+    chevron: <path d="m9 18 6-6-6-6"/>,
+    spark: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></>,
+  };
+  return <svg {...common}>{paths[name] ?? paths.spark}</svg>;
+}
+
+function Brand({ compact = false }: { compact?: boolean }) {
+  return <div className={compact ? "brand brand-compact" : "brand"}>
+    <div className="brand-symbol"><span /></div>
+    <div><div className="brand-name">SPECORS</div>{!compact && <div className="brand-tag">SPEAK CLEAR. BUILD BETTER.</div>}</div>
+  </div>;
+}
+
+function Waveform({ variant = "bars" }: { variant?: "bars" | "dots" }) {
+  if (variant === "dots") return <div className="dot-wave" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ animationDelay: `${(i % 6) * 70}ms` }} />)}</div>;
+  return <div className="bar-wave" aria-hidden="true">{Array.from({ length: 27 }, (_, i) => <i key={i} style={{ "--i": i } as React.CSSProperties} />)}</div>;
+}
 
 export default function App() {
-  const [draft, setDraft] = useState(starterText);
-  const [notice, setNotice] = useState("Your original wording stays yours.");
-  const [copied, setCopied] = useState(false);
+  const [screen, setScreen] = useState<Screen>(() => localStorage.getItem("specors-onboarded") === "yes" ? "home" : "welcome");
+  const [destination, setDestination] = useState<Destination>((localStorage.getItem("specors-destination") as Destination) || "Cursor");
+  const [draft, setDraft] = useState("");
+  const [voiceState, setVoiceState] = useState<VoiceState>("idle");
+  const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
+  const [position, setPosition] = useState("top");
+  const [showSettings, setShowSettings] = useState(false);
+  const [demoStep, setDemoStep] = useState(0);
 
-  async function handoffDraft() {
-    const value = draft.trim();
-    if (!value) {
-      setNotice("Add a request before transferring it.");
-      setCopied(false);
+  useEffect(() => { localStorage.setItem("specors-destination", destination); }, [destination]);
+
+  const stateLabel = useMemo(() => ({
+    idle: "Ready when you are",
+    listening: "Listening · preview only",
+    thinking: "Understanding · preview only",
+    review: "Your request is ready to review",
+  }[voiceState]), [voiceState]);
+
+  function finishSetup() {
+    localStorage.setItem("specors-onboarded", "yes");
+    setScreen("home");
+  }
+
+  function previewVoice() {
+    const states: VoiceState[] = ["listening", "thinking", "review", "idle"];
+    const next = states[demoStep % states.length];
+    setVoiceState(next);
+    setDemoStep((value) => value + 1);
+    setNotice(next === "idle" ? "Preview ended. Microphone capture will be added in Phase 2." : "This is an interface preview only. Live microphone capture is not connected yet.");
+  }
+
+  async function copyRequest() {
+    if (!draft.trim()) {
+      setNotice("Write a request first, then you can copy it.");
       return;
     }
-
     try {
-      if (isTauri()) {
-        await writeText(value);
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-      } else {
-        throw new Error("Clipboard access is unavailable in this preview.");
-      }
-      setCopied(true);
-      setNotice("Draft copied. Choose the target composer and paste when ready.");
+      if (isTauri()) await writeText(draft);
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(draft);
+      else throw new Error("Clipboard unavailable");
+      setNotice("Original request copied. Prompt refinement and direct insertion arrive in Phase 2.");
     } catch {
-      setCopied(false);
-      setNotice("Clipboard transfer failed. Your draft is still here.");
+      setNotice("Couldn't access the clipboard. Your request is still safe in this window.");
     }
   }
 
   return (
-    <main className="shell">
-      <header className="topbar" data-tauri-drag-region>
-        <div className="brand-lockup" data-tauri-drag-region>
-          <div className="brand-mark" aria-hidden="true">S</div>
-          <div data-tauri-drag-region>
-            <div className="brand-name">SPECORS</div>
-            <div className="brand-caption">INTENT · CLARITY · CONTROL</div>
-          </div>
+    <main className="app-shell">
+      <div className="ambient ambient-one" /><div className="ambient ambient-two" />
+      <header className="app-topbar" data-tauri-drag-region>
+        <Brand />
+        <div className="topbar-right">
+          <span className="build-label"><i /> DESKTOP PREVIEW</span>
+          <button className="icon-button" aria-label="Open preferences" onClick={() => setShowSettings(true)}><Icon name="settings" /></button>
         </div>
-        <div className="phase-chip"><span /> FOUNDATION BUILD</div>
       </header>
 
-      <section className="intro">
-        <div className="eyebrow">YOUR THOUGHT, ENGINEERED</div>
-        <h1>What are we<br /><em>building?</em></h1>
-        <p>Start with the request as you would naturally say it. SPECORS will help make it precise without changing what you mean.</p>
-      </section>
-
-      <section className="composer">
-        <div className="composer-heading">
-          <label htmlFor="request">YOUR REQUEST</label>
-          <span>{draft.length} characters</span>
+      {screen === "welcome" && <section className="welcome-screen">
+        <div className="welcome-copy">
+          <div className="overline"><span /> A BETTER WAY TO BRIEF YOUR CODING AI</div>
+          <h1>Your idea,<br /><em>without the friction.</em></h1>
+          <p className="welcome-lede">Speak the way you think. SPECORS turns your rough idea into clear instructions for the coding app you're already using.</p>
+          <div className="welcome-points">
+            <div><span className="point-icon"><Icon name="wave" size={16}/></span><span><b>Speak naturally</b><small>No special commands or prompt formulas.</small></span></div>
+            <div><span className="point-icon"><Icon name="spark" size={16}/></span><span><b>Keep your meaning</b><small>Your intention stays in control. Always.</small></span></div>
+            <div><span className="point-icon"><Icon name="command" size={16}/></span><span><b>Stay in your workflow</b><small>Designed to work beside your coding app.</small></span></div>
+          </div>
+          <button className="primary-button" onClick={() => setScreen("setup")}>Set up SPECORS <Icon name="arrow" size={17}/></button>
+          <div className="welcome-footnote"><Icon name="shield" size={14}/> No account needed to explore the desktop preview.</div>
         </div>
-        <textarea
-          id="request"
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setCopied(false);
-            setNotice("Your original wording stays yours.");
-          }}
-          placeholder="Describe what you want to build or change..."
-          spellCheck
-        />
-        <div className="composer-footer">
-          <span className="privacy-note"><span className="lock">◇</span> Draft stays in this window</span>
-          <button className="transfer-button" onClick={handoffDraft} disabled={!draft.trim()}>
-            <span>{copied ? "Copied" : "Copy draft"}</span>
-            <span aria-hidden="true">{copied ? "✓" : "↗"}</span>
-          </button>
+        <div className="welcome-visual">
+          <div className="visual-orbit orbit-a"/><div className="visual-orbit orbit-b"/>
+          <div className="visual-core"><div className="core-inner"><Icon name="mic" size={34}/></div></div>
+          <div className="visual-wave"><Waveform variant="bars"/></div>
+          <div className="visual-caption"><span className="live-dot"/> YOUR VOICE. YOUR INTENTION.</div>
+          <div className="visual-card card-top"><span className="mini-icon"><Icon name="wave" size={14}/></span><span><b>Natural input</b><small>Talk it out, or type it in</small></span></div>
+          <div className="visual-card card-bottom"><span className="mini-icon"><Icon name="check" size={14}/></span><span><b>You approve every handoff</b><small>Nothing gets sent for you</small></span></div>
         </div>
-      </section>
+      </section>}
 
-      <div className={copied ? "notice success" : "notice"} role="status">
-        <span className="notice-dot" />
-        {notice}
-      </div>
+      {screen === "setup" && <section className="setup-screen">
+        <div className="setup-progress"><span className="progress-active"/><span className="progress-active"/><span/></div>
+        <div className="setup-kicker">QUICK SETUP · 01 OF 01</div>
+        <h1>Where do you<br /><em>build things?</em></h1>
+        <p className="setup-intro">Choose the coding app you use most. You can change this any time.</p>
+        <div className="destination-grid">
+          {destinations.map((item) => <button key={item.name} className={destination === item.name ? "destination-card selected" : "destination-card"} onClick={() => setDestination(item.name)}>
+            <span className={`destination-mark mark-${item.name.toLowerCase().replace(/[^a-z]/g, "")}`}>{item.mark}</span>
+            <span className="destination-copy"><b>{item.name}</b><small>{item.detail}</small></span>
+            <span className="destination-check">{destination === item.name && <Icon name="check" size={14}/>}</span>
+          </button>)}
+        </div>
+        <div className="setup-note"><Icon name="shield" size={15}/> This saves your preference only. App detection and insertion will be enabled in a later phase.</div>
+        <div className="setup-actions"><button className="text-button" onClick={() => setScreen("welcome")}>Back</button><button className="primary-button" onClick={finishSetup}>Open SPECORS <Icon name="arrow" size={17}/></button></div>
+      </section>}
 
-      <footer className="bottom">
-        <div className="bottom-line" />
-        <div><span>SPECORS</span><span>PHASE 01 / DESKTOP FOUNDATION</span></div>
-        <p>Foundation prototype. Prompt intelligence and verified app insertion are not active yet.</p>
-      </footer>
+      {screen === "home" && <section className="home-screen">
+        <div className="home-heading">
+          <div><div className="overline"><span/> YOUR DESKTOP COMPANION</div><h1>What are we<br/><em>working on?</em></h1><p>Say it simply. We'll help you make it clear.</p></div>
+          <div className="app-context"><span className="context-label">YOUR PREFERRED APP</span><div className="context-value"><span className="context-mark">{destinations.find((d) => d.name === destination)?.mark}</span><b>{destination}</b><span className="context-pending">Preference saved</span></div></div>
+        </div>
+
+        <div className={`voice-stage voice-${voiceState}`}>
+          <div className="stage-glow"/>
+          <div className="floating-pill">
+            <div className="pill-leading"><span className="pill-status"/><span className="pill-brand">SPECORS</span></div>
+            <div className="pill-center">
+              {voiceState === "idle" ? <><span className="pill-hint">Hold your shortcut to talk</span><Waveform variant="dots"/></> :
+                voiceState === "listening" ? <><span className="pill-hint accent-text">Listening to your idea</span><Waveform variant="bars"/></> :
+                voiceState === "thinking" ? <><span className="pill-hint accent-text">Making sense of it</span><span className="thinking-dots"><i/><i/><i/></span></> :
+                <><span className="pill-hint accent-text">Request captured</span><Icon name="check" size={17}/></>}
+            </div>
+            <button className="pill-mic" onClick={previewVoice} aria-label="Preview voice interaction"><Icon name="mic" size={19}/></button>
+          </div>
+          <div className="stage-caption"><span className="caption-line"/><span>{stateLabel}</span><span className="caption-line"/></div>
+          <button className="preview-link" onClick={previewVoice}>Preview interaction states <Icon name="arrow" size={13}/></button>
+          <div className="preview-disclaimer">Visual preview only · microphone capture is part of Phase 2</div>
+        </div>
+
+        <div className="input-panel">
+          <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
+          <textarea id="idea" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={copyRequest} disabled={!draft.trim()}>Copy request <Icon name="arrow" size={15}/></button></div>
+        </div>
+        <div className="home-footer"><span><i/> {notice}</span><button onClick={() => setShowSettings(true)}>Preferences <Icon name="chevron" size={13}/></button></div>
+      </section>}
+
+      {showSettings && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowSettings(false); }}>
+        <section className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+          <div className="modal-heading"><div><div className="setup-kicker">YOUR WORKSPACE</div><h2 id="settings-title">Preferences</h2></div><button className="icon-button" aria-label="Close preferences" onClick={() => setShowSettings(false)}><Icon name="close"/></button></div>
+          <label className="setting-label" htmlFor="preferred-app">Preferred coding app</label>
+          <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
+          <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
+          <div className="setting-row"><span><b>Voice capture</b><small>Microphone integration is not active yet.</small></span><span className="setting-state muted">Phase 2</span></div>
+          <div className="setting-row"><span><b>Prompt engineering</b><small>Intent-preserving refinement engine.</small></span><span className="setting-state muted">Phase 2</span></div>
+          <button className="primary-button modal-done" onClick={() => setShowSettings(false)}>Done <Icon name="check" size={16}/></button>
+        </section>
+      </div>}
+
+      <footer className="global-footer"><span>SPECORS <b>·</b> DESKTOP FOUNDATION</span><span>BUILT AROUND YOUR INTENTION</span></footer>
     </main>
   );
 }
