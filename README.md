@@ -1,54 +1,78 @@
 # SPECORS
 
-**Turn natural language into precise instructions for vibe-coding tools — and send them directly to the active app.**
+**Turn natural language into precise instructions for vibe-coding tools — then transfer them directly into the active app.**
 
-SPECORS is a desktop-first input companion for people building with AI-powered coding applications. It accepts typed or spoken requests, preserves the user's intent, structures the request into clear engineering instructions, and inserts the result into a supported application's composer for review.
+SPECORS is a desktop-first input companion. It accepts typed or spoken requests, preserves the user's intent, structures the request into clear engineering instructions, and transfers approved text into supported applications for review.
 
 > **The platform optimizes expression, not intention.**
 
 ## Core principles
 
-- **Intent fidelity:** preserve what the user actually asked for.
-- **No silent scope expansion:** never invent features, requirements, integrations, or architecture.
-- **Clarity over verbosity:** remove noise while retaining useful detail.
-- **Technical precision:** translate wording into engineering language only when meaning is preserved.
-- **User control:** the user reviews and decides when to send.
-- **Privacy-conscious by design:** prefer local processing where practical and disclose any external processing.
+- Preserve the user's intent exactly.
+- Never silently invent features, requirements, integrations, architecture, or scope.
+- Remove redundant wording without losing meaning.
+- Translate into technical language only where meaning is preserved.
+- Ask concise questions when ambiguity prevents faithful translation.
+- Keep the user in control of review and submission.
 
 ## Product flow
 
 1. The user types or speaks a request.
-2. SPECORS identifies the intended outcome and requirements.
-3. It structures and clarifies the request without changing its scope.
-4. The user reviews the resulting prompt.
-5. SPECORS inserts it into a supported vibe-coding application's composer.
+2. SPECORS interprets and structures it.
+3. It checks for ambiguity and scope drift.
+4. The user reviews and edits the result.
+5. SPECORS transfers approved text to a supported application's composer.
 
-If an ambiguity could materially change the result, SPECORS asks a concise clarification instead of guessing.
+## Foundation technology
+
+- Tauri 2
+- React + TypeScript
+- Vite
+- Rust
+- Tauri global-shortcut and clipboard-manager plugins
+
+See [TECH_STACK.md](TECH_STACK.md) and [DESKTOP_SPIKE.md](DESKTOP_SPIKE.md) for decisions and validation boundaries.
+
+## Run the desktop prototype
+
+Prerequisites: Node.js 22+, current stable Rust (1.94+), and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```bash
+npm install
+npm run tauri dev
+```
+
+Build a desktop bundle:
+
+```bash
+npm run tauri build
+```
+
+Run frontend checks:
+
+```bash
+npm run check
+```
+
+The prototype includes a typed draft surface, a global activation shortcut (`Ctrl/Cmd + Shift + Space`), and explicit clipboard handoff. It does not yet perform AI prompt transformation, voice transcription, or target-specific direct composer insertion.
 
 ## Documentation
 
-- [Product vision](VISION.md)
+- [Vision](VISION.md)
 - [Product specification](PRODUCT_SPEC.md)
-- [Architecture direction](ARCHITECTURE.md)
-- [Technology evaluation](TECH_STACK.md)
-- [Development roadmap](ROADMAP.md)
+- [Architecture](ARCHITECTURE.md)
+- [Technology decisions](TECH_STACK.md)
+- [Desktop feasibility spike](DESKTOP_SPIKE.md)
+- [Roadmap](ROADMAP.md)
 
 ## Project status
 
-**Phase 1 — Foundation.** The initial product definition and technical direction are being established. Technology choices and platform integrations remain subject to validation.
+**Phase 1 — Foundation: complete.** The repository, product definition, desktop foundation, and cross-platform build validation are established. Later phases implement prompt intelligence and target-specific integrations.
 
 ## Scope boundary
 
-SPECORS is not a general-purpose chatbot, autonomous coding agent, or generic text-field replacement tool. Its initial purpose is to improve the expression of a user's coding request and transfer that request into a curated set of supported vibe-coding applications.
-
-## Development principles
-
-- Build the smallest useful version first.
-- Keep intent preservation testable.
-- Make unsupported integrations explicit.
-- Do not require an account unless a validated product need emerges.
-- Do not promise unlimited cloud AI processing without a sustainable funding model.
+SPECORS is not a generic chatbot, autonomous coding agent, or universal text-field replacement tool. It is an intent-preserving prompt engineering and transfer layer for a curated set of vibe-coding applications.
 
 ## License
 
-No open-source license has been selected yet. Until one is added, standard copyright applies.
+No open-source license has been selected. Until one is added, standard copyright applies.
