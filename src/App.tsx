@@ -100,7 +100,7 @@ export default function App() {
 
   const stateLabel = useMemo(() => ({
     idle: "Ready when you are",
-    listening: "Listening locally · no fixed recording timer",
+    listening: "Listening locally · pauses never end your session",
     thinking: "Transcribing on this device",
     review: "Transcript ready · review before preparing",
   }[voiceState]), [voiceState]);
@@ -177,8 +177,7 @@ export default function App() {
       setNotice("Live voice capture is available in the installed desktop app.");
       return;
     }
-    if (!speechModelRef.current.installed) {
-      setNotice("Install the offline voice model below before starting voice capture.");
+    if (!speechModelRef.current.installed) {      setNotice("Install the offline voice model below before starting voice capture.");
       return;
     }
     if (captureRef.current || voiceStateRef.current === "thinking") return;
@@ -187,15 +186,13 @@ export default function App() {
     captureRef.current = capture;
     setNotice("Waiting for microphone permission…");
     try {
-      await capture.start(() => {
-        if (captureRef.current === capture) void stopCapture();
-      });
+      await capture.start();
       if (captureRef.current !== capture) {
         capture.dispose();
         return;
       }
       setVoiceState("listening");
-      setNotice("Listening locally. SPECORS will finish when you pause speaking.");
+      setNotice("Listening locally. Take your time; press Finish when your idea is complete.");
     } catch (error) {
       capture.dispose();
       if (captureRef.current === capture) captureRef.current = null;
@@ -346,7 +343,7 @@ export default function App() {
           <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
           <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
-          <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; detected silence ends the spoken turn.</small></span><span className="setting-state">ACTIVE</span></div>
+          <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; only an explicit Finish action ends the session.</small></span><span className="setting-state">ACTIVE</span></div>
           <div className="setting-row"><span><b>Prompt engineering</b><small>Current engine is deterministic; local semantic model is still pending.</small></span><span className="setting-state muted">IN PROGRESS</span></div>
           <button className="primary-button modal-done" onClick={() => setShowSettings(false)}>Done <Icon name="check" size={16}/></button>
         </section>
