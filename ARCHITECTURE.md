@@ -1,20 +1,30 @@
-# SPECORS — Architecture Direction
+# SPECORS — Architecture
 
-## 1. Architectural objective
+## 1. Architecture objective
 
-Separate understanding and prompt transformation from desktop interaction. The intelligence layer should be testable independently of the overlay and application integrations.
+Keep prompt intelligence independent from desktop interaction. The intelligence pipeline must be testable without launching the desktop shell, while application integrations remain isolated behind adapters.
 
-## 2. High-level components
+## 2. Selected foundation
 
-### A. Interaction layer
-- Floating desktop interface.
-- Typed input and voice capture controls.
+- **Desktop shell:** Tauri 2.
+- **Frontend:** React + TypeScript + Vite.
+- **Native boundary:** Rust.
+- **Global activation:** Tauri global-shortcut plugin.
+- **Approved text handoff:** Tauri clipboard-manager plugin.
+
+See [TECH_STACK.md](TECH_STACK.md) for decisions and trade-offs.
+
+## 3. Components
+
+### Interaction layer
+- Floating desktop window.
+- Typed input and later voice capture.
 - Prompt preview and editing.
-- Application and composer detection.
-- Controlled text insertion.
-- Keyboard accessibility and visible status/error feedback.
+- Target application status.
+- Explicit insert/handoff action.
+- Clear focus, permission, and error states.
 
-### B. Intelligence layer
+### Intelligence layer
 - Input normalization.
 - Intent and requirement extraction.
 - Ambiguity detection.
@@ -23,74 +33,72 @@ Separate understanding and prompt transformation from desktop interaction. The i
 - Redundancy removal.
 - Intent-fidelity validation.
 
-### C. Integration adapters
-Each supported application should have a narrowly scoped adapter responsible for:
-- identifying the supported application and relevant composer;
-- confirming that the intended target is available;
-- inserting approved text;
+### Application adapters
+Each supported target has an isolated adapter responsible for:
+- identifying the target application;
+- locating or validating its prompt composer;
+- transferring approved text;
 - reporting success or failure;
-- avoiding automatic submission.
+- never submitting the prompt automatically in the MVP.
 
-### D. Local settings and privacy boundary
-- Store user preferences locally where feasible.
-- Make processing mode visible.
-- Minimize prompt retention.
-- Keep secrets out of logs and source control.
-- Make cloud transmission explicit and optional where practical.
+### Local settings and privacy boundary
+- Keep settings local where practical.
+- Minimize prompt and audio retention.
+- Disclose external processing.
+- Do not log raw prompts by default.
 
-## 3. Request lifecycle
+## 4. Request lifecycle
 
-1. Capture the user's original input.
-2. Preserve an immutable copy for comparison and recovery.
-3. Extract explicit intent, requirements, and constraints.
-4. Check for consequential ambiguity.
-5. Ask for clarification when required.
-6. Generate a structured prompt.
-7. Validate that the output has not lost or added scope.
-8. Present the prompt for user review.
-9. Identify and verify the target application's composer.
-10. Insert the approved text and report the result.
+1. Capture the original request and preserve it for recovery.
+2. Extract explicit intent, requirements, constraints, and exclusions.
+3. Detect consequential ambiguity.
+4. Ask a focused clarification when required.
+5. Generate a structured prompt.
+6. Check for omitted requirements and unsupported additions.
+7. Present the result for user review.
+8. Verify the selected target and composer.
+9. Transfer only after explicit user action.
+10. Report success or a safe failure.
 
-## 4. Intent-fidelity safeguards
+## 5. Intent-fidelity safeguards
 
-The transformation pipeline should treat the original request as the source of truth.
+The original request is the source of truth.
 
-- Maintain traceability between original requirements and output sections.
-- Flag output statements that cannot be grounded in the user's request.
-- Reject silent additions.
-- Preserve explicit exclusions and constraints.
+- Maintain traceability between source requirements and output.
+- Reject statements that cannot be grounded in the request.
+- Preserve constraints and exclusions.
 - Prefer clarification over unsupported inference.
-- Keep optional recommendations separate from the generated prompt.
+- Keep optional suggestions separate from the prompt.
+- Evaluate both omissions and invented scope.
 
-A useful evaluation model should measure both omission (lost intent) and commission (invented intent). Optimizing only for shorter output is insufficient.
+## 6. Desktop integration strategy
 
-## 5. Desktop integration strategy
+Use a layered approach:
 
-Text insertion is platform- and application-dependent. Evaluate, in order:
 1. Official application APIs or supported extension points.
 2. Operating-system accessibility APIs.
-3. Controlled keyboard input as a constrained fallback.
+3. Clipboard-assisted transfer as a compatible fallback.
+4. Controlled keyboard input only when the target is positively identified and the user explicitly confirms the action.
 
-A target must be positively identified before insertion. If confidence is insufficient, SPECORS should stop and explain why rather than type into an uncertain location.
+A generic clipboard write is not considered proof of direct composer insertion. If the active target cannot be verified, do not type or paste into it.
 
-## 6. Data flow and trust boundaries
+## 7. Data flow and trust boundaries
 
-- Raw voice and typed input are sensitive user content.
-- Speech recognition and language processing may run locally or through an explicitly disclosed external service.
-- Application adapters should receive only the approved prompt and minimum targeting information.
-- No application adapter should submit a prompt on the user's behalf in the MVP.
+- Raw text and voice are user content and must be treated as sensitive.
+- Local processing is preferred where practical.
+- Cloud processing requires clear disclosure and user choice.
+- Application adapters receive only the approved prompt and minimum target metadata.
+- The MVP never submits or executes prompts automatically.
 
-## 7. Proposed internal interfaces
+## 8. Conceptual interfaces
 
-These are conceptual boundaries, not finalized APIs:
+- `InputCapture`: original text and input metadata.
+- `IntentAnalysis`: explicit requirements, constraints, and ambiguities.
+- `PromptComposer`: structured prompt from validated intent.
+- `FidelityValidator`: omission and unsupported-addition checks.
+- `TargetApplicationAdapter`: target detection and approved transfer.
+- `SettingsStore`: local preferences and privacy choices.
 
-- `InputCapture`: produces original text and input metadata.
-- `IntentAnalysis`: returns explicit requirements, constraints, and ambiguities.
-- `PromptComposer`: creates a structured prompt from validated intent.
-- `FidelityValidator`: checks for omissions and unsupported additions.
-- `TargetApplicationAdapter`: detects a supported target and inserts approved text.
-- `SettingsStore`: manages local preferences and privacy choices.
+## 9. Current implementation boundary
 
-## 8. Architecture decisions still open
-
-No desktop framework, language model provider, speech engine, database, or packaging system is selected yet. These choices must be evaluated against the criteria in [TECH_STACK.md](TECH_STACK.md), not assumed in advance.
+The Phase 1 prototype establishes the desktop shell, global activation, and clipboard handoff. Prompt transformation, voice capture, target-specific composer detection, and direct insertion are not implemented in this foundation milestone.
