@@ -6,11 +6,11 @@ describe("voice approval response", () => {
     expect(classifyApprovalResponse(answer)).toBe("approve");
   });
 
-  it.each(["no", "not yet", "wait", "hold on", "keep listening", "continue", "don't"])("%s declines insertion", (answer) => {
+  it.each(["no", "not yet", "wait", "hold on", "keep listening", "continue", "don't", "no, add a settings page"])("%s declines insertion", (answer) => {
     expect(classifyApprovalResponse(answer)).toBe("decline");
   });
 
-  it.each(["maybe", "what?", "I am thinking", "yes, but add a settings page", "no, add a settings page"])("%s is not treated as approval", (answer) => {
+  it.each(["maybe", "what?", "I am thinking", "yes, but add a settings page"])("%s is not treated as approval", (answer) => {
     expect(classifyApprovalResponse(answer)).toBe("unclear");
   });
 
