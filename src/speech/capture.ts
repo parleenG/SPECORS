@@ -1,6 +1,37 @@
 const TARGET_RATE = 16_000;
 const TRANSCRIPTION_CHUNK_SECONDS = 30;
 
+export class SilenceTurnDetector {
+  private turnDetector = new SilenceTurnDetector();
+  private completed = false;
+
+  constructor(
+    private readonly threshold = 0.018,
+    private readonly silenceDurationMs = 1_400,
+  ) {
+    if (!Number.isFinite(threshold) || threshold <= 0 || !Number.isFinite(silenceDurationMs) || silenceDurationMs < 100) {
+      throw new Error("Invalid voice activity detection settings.");
+    }
+  }
+
+  observe(samples: Float32Array, now: number): boolean {
+    if (this.completed || samples.length === 0) return false;
+    let energy = 0;
+    for (let index = 0; index < samples.length; index += 1) energy += samples[index] * samples[index];
+    const rms = Math.sqrt(energy / samples.length);
+    if (rms >= this.threshold) {
+      this.speechDetected = true;
+      this.silenceStartedAt = null;
+      return false;
+    }
+    if (!this.speechDetected) return false;
+    this.silenceStartedAt ??= now;
+    if (now - this.silenceStartedAt < this.silenceDurationMs) return false;
+    this.completed = true;
+    return true;
+  }
+}
+
 export function resampleTo16k(input: Float32Array, sourceRate: number): Int16Array {
   if (!Number.isFinite(sourceRate) || sourceRate <= 0) {
     throw new Error("The microphone returned an invalid sample rate.");
@@ -95,21 +126,11 @@ export class MicrophoneCapture {
         this.sampleCount += copy.length;
 
         if (this.silenceCallback && !this.silenceCallbackFired) {
-          let energy = 0;
-          for (let index = 0; index < input.length; index += 1) energy += input[index] * input[index];
-          const rms = Math.sqrt(energy / Math.max(1, input.length));
-          const now = performance.now();
-          if (rms >= 0.018) {
-            this.speechDetected = true;
-            this.silenceStartedAt = null;
-          } else if (this.speechDetected) {
-            this.silenceStartedAt ??= now;
-            if (now - this.silenceStartedAt >= 1400) {
-              this.silenceCallbackFired = true;
-              const complete = this.silenceCallback;
-              this.silenceCallback = null;
-              queueMicrotask(() => complete?.());
-            }
+          if (this.turnDetector.observe(input, performance.now())) {
+            this.silenceCallbackFired = true;
+            const complete = this.silenceCallback;
+            this.silenceCallback = null;
+            queueMicrotask(() => complete?.());
           }
         }
       };
