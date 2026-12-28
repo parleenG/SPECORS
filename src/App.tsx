@@ -56,6 +56,7 @@ export default function App() {
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
   const [showSettings, setShowSettings] = useState(false);
+  const [voiceFeedbackEnabled, setVoiceFeedbackEnabled] = useState(() => localStorage.getItem("specors-voice-feedback") !== "off");
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
@@ -103,6 +104,21 @@ export default function App() {
     thinking: "Transcribing on this device",
     review: "Transcript ready · review before preparing",
   }[voiceState]), [voiceState]);
+
+  function speakStatus(message: string) {
+    if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const voices = window.speechSynthesis.getVoices();
+    const localVoice = voices.find((voice) => voice.localService && voice.lang.toLowerCase().startsWith(navigator.language.toLowerCase().split("-")[0]))
+      ?? voices.find((voice) => voice.localService);
+    if (!localVoice) return;
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.voice = localVoice;
+    utterance.rate = 0.96;
+    utterance.pitch = 0.92;
+    utterance.volume = 0.85;
+    window.speechSynthesis.speak(utterance);
+  }
 
   function finishSetup() {
     localStorage.setItem("specors-onboarded", "yes");
@@ -200,7 +216,9 @@ export default function App() {
     }
     const result = preparePrompt(draft);
     setPreparedPrompt(result);
-    setNotice(result.analysis.clarifications.length ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
+    const needsClarification = result.analysis.clarifications.length > 0;
+    setNotice(needsClarification ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
+    speakStatus(needsClarification ? "One detail needs your attention. Please review the clarification." : "Your prompt is ready for review.");
   }
 
   async function copyRequest() {
@@ -213,6 +231,7 @@ export default function App() {
       else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(preparedPrompt.prompt);
       else throw new Error("Clipboard unavailable");
       setNotice("Prepared prompt copied. Review it in your coding app before submitting.");
+      speakStatus("Your prompt has been copied. Paste it into your coding app, review it, then press send when ready.");
     } catch {
       setNotice("Couldn't access the clipboard. Your request is still safe in this window.");
     }
@@ -325,6 +344,7 @@ export default function App() {
           <div className="modal-heading"><div><div className="setup-kicker">YOUR WORKSPACE</div><h2 id="settings-title">Preferences</h2></div><button className="icon-button" aria-label="Close preferences" onClick={() => setShowSettings(false)}><Icon name="close"/></button></div>
           <label className="setting-label" htmlFor="preferred-app">Preferred coding app</label>
           <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
+          <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
           <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; detected silence ends the spoken turn.</small></span><span className="setting-state">ACTIVE</span></div>
           <div className="setting-row"><span><b>Prompt engineering</b><small>Current engine is deterministic; local semantic model is still pending.</small></span><span className="setting-state muted">IN PROGRESS</span></div>
