@@ -58,6 +58,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [modelProgress, setModelProgress] = useState<number | null>(null);
+  const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const captureRef = useRef<MicrophoneCapture | null>(null);
   const captureTimeoutRef = useRef<number | null>(null);
 
@@ -97,10 +98,12 @@ export default function App() {
   }
 
   async function downloadVoiceModel() {
+    if (isDownloadingModel) return;
     if (!isTauri()) {
       setNotice("Offline voice model downloads are available in the installed desktop app.");
       return;
     }
+    setIsDownloadingModel(true);
     setModelProgress(0);
     setNotice("Downloading the 78 MB multilingual voice model. This happens once.");
     try {
@@ -112,6 +115,8 @@ export default function App() {
     } catch (error) {
       setModelProgress(null);
       setNotice(typeof error === "string" ? error : "The voice model download failed. You can retry when you are online.");
+    } finally {
+      setIsDownloadingModel(false);
     }
   }
 
@@ -150,14 +155,20 @@ export default function App() {
     if (captureRef.current || voiceState === "thinking") return;
 
     const capture = new MicrophoneCapture();
+    captureRef.current = capture;
+    setNotice("Waiting for microphone permission…");
     try {
       await capture.start();
-      captureRef.current = capture;
+      if (captureRef.current !== capture) {
+        capture.dispose();
+        return;
+      }
       setVoiceState("listening");
       setNotice("Listening on this device. Press the microphone again to finish.");
       captureTimeoutRef.current = window.setTimeout(() => { void stopCapture(); }, 45_000);
     } catch (error) {
       capture.dispose();
+      if (captureRef.current === capture) captureRef.current = null;
       setVoiceState("idle");
       setNotice(error instanceof Error ? error.message : "Microphone access was not available.");
     }
@@ -273,7 +284,7 @@ export default function App() {
           </div>
           {modelProgress !== null ? <div className="model-progress-wrap"><div className="model-progress-track"><i style={{ width: modelProgress + "%" }}/></div><small>{modelProgress}% downloaded</small></div> :
             speechModel.installed ? <span className="model-ready"><Icon name="check" size={14}/> READY</span> :
-            <button className="model-download-button" onClick={downloadVoiceModel}>Download model</button>}
+            <button className="model-download-button" onClick={downloadVoiceModel} disabled={isDownloadingModel}>Download model</button>}
         </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
