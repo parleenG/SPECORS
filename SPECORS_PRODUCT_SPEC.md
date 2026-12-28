@@ -1,0 +1,107 @@
+# SPECORS Product and Engineering Specification
+
+## Product promise
+
+SPECORS is a local-first desktop voice and typing companion that turns a user's rough natural-language request into a clear, technically expressed prompt for the AI coding application the user has chosen.
+
+**The user owns the idea. SPECORS only engineers its expression.**
+
+SPECORS optimizes expression, not intention. It must never silently expand scope, invent requirements, select unrequested technologies, or make assumptions on the user's behalf.
+
+## Primary interaction
+
+1. The user activates SPECORS with the configurable global shortcut or the optional wake phrase **"Hey Spec"**.
+2. After activation, microphone capture starts automatically when microphone permission and the local speech model are ready. No push-to-talk action is required.
+3. The compact always-on-top overlay appears and shows an unmistakable listening indicator and live transcription.
+4. Voice activity detection identifies the end of the user's turn after a configurable period of silence. The user can also explicitly stop or cancel.
+5. Local speech recognition produces the source transcript.
+6. A local language model converts the transcript into concise software-engineering language while preserving every expressed requirement, exclusion, constraint, and intended outcome.
+7. If a material ambiguity exists, SPECORS asks a short clarification. It must not guess.
+8. The user reviews the final prompt.
+9. SPECORS attempts target-agnostic insertion into the previously focused application's active composer. It must never submit or press Send.
+10. If insertion is unavailable or unreliable, SPECORS speaks a short explanation using its own local text-to-speech voice and presents the prompt with a Copy action. The user can paste it manually.
+
+Typed input follows the same intent-preservation, review, and handoff rules.
+
+## Activation and overlay
+
+- Global shortcut is configurable and works independently of wake-word mode.
+- "Hey Spec" is an optional local wake phrase. Wake-word detection must not stream audio to a cloud service.
+- Wake-word standby must have a visible, accessible microphone status and a clear off switch.
+- Activation immediately shows the compact overlay and begins capture automatically.
+- Overlay states: standby, activating, listening, transcribing, engineering, clarification, review, inserting, fallback, error.
+- The overlay can expand into the full SPECORS workspace.
+- The overlay must be non-modal, draggable, keyboard accessible, and always-on-top while active.
+- Microphone permission or model-not-ready errors must explain the next action without pretending to be listening.
+
+## Local intelligence and fidelity
+
+- Speech recognition, semantic prompt engineering, wake-word detection, and text-to-speech run locally.
+- Model downloads and application updates may use the internet; user audio and prompt content remain local by default.
+- The local engineering model must preserve source meaning and may only improve expression, organization, terminology, and clarity.
+- It must not add features, acceptance criteria, architecture, implementation choices, dependencies, constraints, or assumptions not explicitly stated by the user.
+- Every output section should retain source-span provenance so omissions and unsupported additions can be audited.
+- A fidelity validator must reject unsupported additions and identify omitted source requirements.
+- If semantic equivalence cannot be established with sufficient confidence, retain source wording or ask a clarification.
+- A deterministic parser may assist with structure and validation, but must not be represented as a semantic rewriting model.
+
+## Universal handoff
+
+SPECORS is not limited to an allowlist of coding apps and must not require a separate official integration for every destination.
+
+- Use native desktop accessibility and input automation where the operating system and target app permit it.
+- Preserve the previously focused target and restore it safely before insertion.
+- Detect whether a suitable editable composer is available before attempting insertion.
+- Insertion is a text-only operation. Never click Send, press Enter to submit, execute code, or trigger actions in the destination.
+- Report unsupported or uncertain insertion honestly.
+- The universal fallback is the standalone SPECORS prompt review with a one-action Copy control and spoken guidance from SPECORS's own local voice.
+- Clipboard use may be internal to automated insertion, but manual copy/paste is required only in fallback mode.
+
+## Local voice
+
+- Wake-word detection: local and optional.
+- Speech recognition: local, multilingual where supported, with chunked long-session processing.
+- Voice activity detection: local silence-based end-of-turn detection with configurable thresholds and a manual stop/cancel fallback.
+- Text-to-speech: local voice with configurable voice, rate, volume, and silent mode.
+- Spoken status should be concise and interruptible.
+- The application must never imply that it is listening when the microphone is not active.
+
+## Privacy and user control
+
+- No account or subscription is required for core local operation.
+- No cloud speech or prompt-processing provider is used by default.
+- Explicitly disclose model downloads and storage use.
+- User can disable wake-word standby and revoke microphone permission.
+- User can inspect, edit, copy, cancel, and discard every prompt.
+- SPECORS never sends a prompt automatically.
+
+## Engineering workstreams
+
+1. **Desktop foundation:** Tauri app, polished workspace, settings, global shortcut, window lifecycle.
+2. **Voice capture:** microphone lifecycle, audio worklet, voice activity detection, chunked streaming transcription, device/language settings.
+3. **Wake phrase:** local "Hey Spec" detector, false-activation handling, standby controls.
+4. **Local prompt intelligence:** downloadable local semantic model, structured output, source provenance, fidelity and ambiguity checks.
+5. **Overlay:** compact always-on-top window, state synchronization, accessibility, focus restoration.
+6. **Universal insertion:** OS-specific adapters behind one capability interface, editable-field detection, safe insertion, unsupported-target fallback.
+7. **SPECORS voice:** local TTS, interruptible status speech, voice preferences.
+8. **Quality and release:** cross-platform CI, permission tests, hardware profiling, multilingual test corpus, accessibility, packaging and signed release pipeline.
+
+## Acceptance criteria
+
+- No arbitrary fixed 45-second user-visible recording cutoff; long requests are segmented and processed without losing order.
+- Wake phrase and shortcut both activate the same voice session flow.
+- Activation starts listening automatically when permissions and local models are ready.
+- Silence-based completion works without requiring push-to-talk, with a manual stop/cancel option.
+- The overlay visibly reflects actual microphone and processing state.
+- Prompt rewriting improves engineering expression without introducing unsupported scope.
+- Ambiguous requests trigger concise clarification instead of guessing.
+- Supported targets receive inserted text but never an automatic submission.
+- Unsupported targets receive a spoken explanation and a copyable standalone prompt.
+- All core audio and prompt processing works offline after model installation.
+- CI and real desktop runtime tests cover Windows, macOS, and Linux before a production-ready claim.
+
+## Current implementation boundary (2026-12-28)
+
+The repository currently contains the Tauri/React desktop foundation, typed deterministic intent extraction, a local Whisper transcription path, and clipboard handoff. The correction branch adds 30-second sequential transcription segments and removes the fixed 45-second browser capture timer.
+
+The following remain future implementation work and must not be described as complete: wake-word detection, automatic activation-to-listening, silence-based end-of-turn detection, a native compact overlay, local semantic language-model rewriting, universal target detection/insertion, local TTS, and full cross-platform runtime validation.
