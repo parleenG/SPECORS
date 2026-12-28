@@ -205,3 +205,12 @@ h1 em { color: var(--teal); font-style: normal; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Phase 2 prompt review */
+.prompt-review { margin-top: 18px; text-align: left; }
+.prepared-prompt { margin: 0; padding: 18px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 14px; background: rgba(4, 12, 18, .42); color: var(--text, #e8f0ef); font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.clarification-list { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid rgba(213,164,91,.32); border-radius: 14px; background: rgba(213,164,91,.07); color: var(--text, #e8f0ef); }
+.clarification-list p { margin: 0; line-height: 1.55; }
+.clarification-list small { color: var(--muted, #9aa9a6); line-height: 1.5; }
+.prompt-review .input-panel-bottom { margin-top: 14px; }
+.prompt-review .input-panel-bottom > span { max-width: 60%; }
