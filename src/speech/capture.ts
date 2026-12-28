@@ -32,6 +32,22 @@ export function encodePcm16Base64(samples: Int16Array): string {
   return btoa(binary);
 }
 
+export function splitPcm16IntoBase64Segments(
+  samples: Int16Array,
+  maxSeconds = TRANSCRIPTION_CHUNK_SECONDS,
+): string[] {
+  if (!Number.isInteger(maxSeconds) || maxSeconds < 1) {
+    throw new Error("The transcription segment size must be a positive whole number of seconds.");
+  }
+  const chunkSize = TARGET_RATE * maxSeconds;
+  const encoded: string[] = [];
+  for (let offset = 0; offset < samples.length; offset += chunkSize) {
+    const segment = samples.subarray(offset, Math.min(offset + chunkSize, samples.length));
+    if (segment.length >= TARGET_RATE / 4) encoded.push(encodePcm16Base64(segment));
+  }
+  return encoded;
+}
+
 export class MicrophoneCapture {
   private stream: MediaStream | null = null;
   private context: AudioContext | null = null;
@@ -101,12 +117,7 @@ export class MicrophoneCapture {
     }
 
     const samples = resampleTo16k(input, sampleRate);
-    const chunkSize = TARGET_RATE * TRANSCRIPTION_CHUNK_SECONDS;
-    const encoded: string[] = [];
-    for (let offset = 0; offset < samples.length; offset += chunkSize) {
-      const segment = samples.subarray(offset, Math.min(offset + chunkSize, samples.length));
-      if (segment.length >= TARGET_RATE / 4) encoded.push(encodePcm16Base64(segment));
-    }
+    const encoded = splitPcm16IntoBase64Segments(samples);
     if (encoded.length === 0) throw new Error("No usable audio segments were captured.");
     return encoded;
   }
