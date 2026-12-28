@@ -75,10 +75,23 @@ export async function runRefinement(
     return { status: "blocked", reason: "provider-failed", providerId: provider.id };
   }
 
+  if (!output || !Array.isArray(output.sentences)) {
+    return { status: "blocked", reason: "invalid-output", providerId: provider.id };
+  }
+
   const sourceById = new Map(analysis.requirements.map((item) => [item.id, item.text]));
   const represented = new Set<string>();
 
   for (const sentence of output.sentences) {
+    if (
+      !sentence ||
+      typeof sentence.text !== "string" ||
+      !Array.isArray(sentence.sourceRequirementIds) ||
+      !sentence.sourceRequirementIds.every((id) => typeof id === "string")
+    ) {
+      return { status: "blocked", reason: "invalid-output", providerId: provider.id };
+    }
+
     if (sentence.sourceRequirementIds.length !== 1) {
       return { status: "blocked", reason: "invalid-provenance", providerId: provider.id };
     }
