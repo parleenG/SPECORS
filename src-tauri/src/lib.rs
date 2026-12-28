@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_positioner::{Position, WindowExt};
 
 mod desktop_target;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
@@ -221,15 +222,25 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_positioner::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let target = desktop_target::capture_active_target();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                            let _ = app.emit("specors-activate", target);
+                        if let Some(overlay) = app.get_webview_window("overlay") {
+                            if overlay.is_visible().unwrap_or(false) {
+                                let _ = overlay.hide();
+                                let _ = app.emit_to("main", "specors-dismiss", ());
+                            } else {
+                                // Snapshot the foreground target before showing SPECORS.
+                                let target = desktop_target::capture_active_target();
+                                let _ = overlay.set_focusable(false);
+                                let _ = overlay.set_always_on_top(true);
+                                let _ = overlay.as_ref().window().move_window(Position::BottomCenter);
+                                let _ = overlay.show();
+                                let _ = app.emit_to("overlay", "specors-overlay-open", target.clone());
+                                let _ = app.emit_to("main", "specors-activate", target);
+                            }
                         }
                     }
                 })
