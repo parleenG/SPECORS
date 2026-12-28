@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { analyzeIntent, preparePrompt } from "./engine";
+
+describe("analyzeIntent", () => {
+  it("preserves source requirements and separates constraints from exclusions", () => {
+    const result = analyzeIntent("Build a settings page. Keep the existing navigation. Do not add account creation.");
+    expect(result.requirements).toHaveLength(3);
+    expect(result.requirements.map((item) => item.kind)).toEqual(["goal", "constraint", "exclusion"]);
+    expect(result.clarifications).toHaveLength(0);
+  });
+
+  it("removes exact duplicate clauses without losing the original request", () => {
+    const result = analyzeIntent("Add keyboard shortcuts. Add keyboard shortcuts.");
+    expect(result.duplicateCount).toBe(1);
+    expect(result.requirements).toHaveLength(1);
+    expect(result.original).toBe("Add keyboard shortcuts. Add keyboard shortcuts.");
+  });
+
+  it("flags an underspecified goal instead of inventing details", () => {
+    const result = analyzeIntent("Make it better.");
+    expect(result.clarifications.some((item) => item.reason === "underspecified-goal")).toBe(true);
+  });
+
+  it("flags contradictory implementation choices", () => {
+    const result = analyzeIntent("Build with TypeScript. Build with JavaScript.");
+    expect(result.clarifications.some((item) => item.reason === "conflict")).toBe(true);
+  });
+
+  it("returns a safe empty result for blank input", () => {
+    const result = analyzeIntent("  \n ");
+    expect(result.requirements).toHaveLength(0);
+    expect(result.isActionable).toBe(false);
+  });
+});
+
+describe("preparePrompt", () => {
+  it("structures the request while retaining every source clause verbatim", () => {
+    const source = "Create a profile page. Keep the current color palette. Do not add social login.";
+    const result = preparePrompt(source);
+    expect(result.fidelity.passed).toBe(true);
+    expect(result.fidelity.representedRequirementCount).toBe(3);
+    for (const clause of ["Create a profile page.", "Keep the current color palette.", "Do not add social login."]) {
+      expect(result.prompt).toContain(clause);
+    }
+    expect(result.prompt).toContain("Do not introduce requirements that are not stated above.");
+  });
+
+  it("does not silently claim ambiguous requests are ready", () => {
+    const result = preparePrompt("Fix it.");
+    expect(result.analysis.isActionable).toBe(false);
+    expect(result.analysis.clarifications.length).toBeGreaterThan(0);
+  });
+});
