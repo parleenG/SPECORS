@@ -67,10 +67,18 @@ export default function App() {
     if (!isTauri()) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
+    let unlistenActivate: (() => void) | undefined;
 
     void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
       .then((stop) => { if (disposed) stop(); else unlisten = stop; })
       .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
+    void listen("specors-activate", () => {
+      if (!disposed) {
+        setScreen("home");
+        window.setTimeout(() => { void startCapture(); }, 120);
+      }
+    }).then((stop) => { if (disposed) stop(); else unlistenActivate = stop; })
+      .catch(() => { if (!disposed) setNotice("Desktop activation events are unavailable."); });
     void invoke<SpeechModelStatus>("speech_model_status")
       .then((status) => { if (!disposed) setSpeechModel(status); })
       .catch(() => { if (!disposed) setNotice("Offline voice model status is unavailable."); });
@@ -78,6 +86,7 @@ export default function App() {
     return () => {
       disposed = true;
       unlisten?.();
+      unlistenActivate?.();
       captureRef.current?.dispose();
       captureRef.current = null;
     };
@@ -157,13 +166,15 @@ export default function App() {
     captureRef.current = capture;
     setNotice("Waiting for microphone permission…");
     try {
-      await capture.start();
+      await capture.start(() => {
+        if (captureRef.current === capture) void stopCapture();
+      });
       if (captureRef.current !== capture) {
         capture.dispose();
         return;
       }
       setVoiceState("listening");
-      setNotice("Listening on this device. Select the stop control when you have finished speaking.");
+      setNotice("Listening locally. SPECORS will finish when you pause speaking.");
     } catch (error) {
       capture.dispose();
       if (captureRef.current === capture) captureRef.current = null;
