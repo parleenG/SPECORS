@@ -62,7 +62,7 @@ npm test
 - Typed request analysis and structured prompt review.
 - Local, deterministic intent extraction with conservative ambiguity checks.
 - Explicit clipboard handoff; SPECORS does not submit prompts for the user.
-- Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model and when to activate the microphone. The model download is SHA-256 verified; recordings are processed locally and are not uploaded. Recordings are limited to 45 seconds per capture.
+- Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model and when to activate the microphone. The model download is SHA-256 verified; recordings are processed locally and are not uploaded. Longer recordings are split into 30-second transcription segments; there is no fixed 45-second session timer. Audio remains in local memory until the user finishes the recording, so practical session length is still limited by available memory.
 
 The local speech model is deliberately small. Recognition quality varies by language, accent, microphone, and background noise; users should review the transcript before preparing a prompt.
 
@@ -74,7 +74,7 @@ The local speech model is deliberately small. Recognition quality varies by lang
 - Native always-on-top floating overlay.
 - Automatic submission to coding applications.
 
-The global activation shortcut (Ctrl/Cmd + Shift + Space) opens the app window. It does not start microphone capture.
+The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the app window. It does not yet start microphone capture or provide wake-word activation.
 
 ## Project status
 
