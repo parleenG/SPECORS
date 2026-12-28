@@ -74,7 +74,7 @@ The local speech model is deliberately small. Recognition quality varies by lang
 - Native always-on-top floating overlay (planned); the global shortcut now opens the desktop window and automatically starts local voice capture when the speech model is ready.
 - Automatic submission to coding applications (intentionally excluded; users always press Send themselves).
 
-The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the app window. It does not yet start microphone capture or provide wake-word activation.
+The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the app window. It starts microphone capture automatically when the local speech model and microphone permission are ready. It does not yet provide wake-word activation.
 
 ## Project status
 
@@ -92,6 +92,6 @@ No open-source license has been selected. Until one is added, standard copyright
 See [SPECORS_PRODUCT_SPEC.md](./SPECORS_PRODUCT_SPEC.md) for the complete product contract, engineering workstreams, and acceptance criteria.
 
 
-The desktop activation shortcut now starts microphone capture automatically when the offline speech model is installed. Local voice activity detection ends a spoken turn after approximately 1.4 seconds of detected silence; users can still stop capture manually. This first implementation uses a fixed local energy threshold and is not yet a calibrated, noise-robust VAD.
+The desktop activation shortcut now starts microphone capture automatically when the offline speech model is installed. Voice capture remains active through pauses of any length and ends only through an explicit user action. Silence never deactivates the session.
 
 SPECORS can now provide optional spoken status feedback using an installed local system voice through the desktop webview speech engine. It does not download or call a cloud TTS provider. Voice feedback can be disabled in Preferences; availability depends on installed operating-system voices.
