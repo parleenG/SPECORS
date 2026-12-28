@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzeIntent, preparePrompt } from "./engine";
+import { analyzeIntent, preparePrompt, validateFidelity } from "./engine";
 
 describe("analyzeIntent", () => {
   it("preserves source requirements and separates constraints from exclusions", () => {
@@ -49,5 +49,18 @@ describe("preparePrompt", () => {
     const result = preparePrompt("Fix it.");
     expect(result.analysis.isActionable).toBe(false);
     expect(result.analysis.clarifications.length).toBeGreaterThan(0);
+  });
+});
+
+describe("validateFidelity", () => {
+  it("rejects output that changes a source requirement", () => {
+    const analysis = analyzeIntent("Create a settings page.");
+    const result = validateFidelity(analysis, [{
+      heading: "Goal",
+      requirementIds: ["R1"],
+      lines: ["Create a settings page with analytics."]
+    }]);
+    expect(result.passed).toBe(false);
+    expect(result.unsupportedAdditions).toContain("Create a settings page with analytics.");
   });
 });
