@@ -71,7 +71,7 @@ The local speech model is deliberately small. Recognition quality varies by lang
 - Model-assisted semantic rewriting and semantic redundancy removal.
 - Active coding-app detection.
 - Target-agnostic active-composer detection and direct insertion using native desktop accessibility/input automation.
-- Native always-on-top floating overlay and automatic listening activation.
+- Native always-on-top floating overlay (planned); the global shortcut now opens the desktop window and automatically starts local voice capture when the speech model is ready.
 - Automatic submission to coding applications (intentionally excluded; users always press Send themselves).
 
 The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the app window. It does not yet start microphone capture or provide wake-word activation.
@@ -90,3 +90,6 @@ No open-source license has been selected. Until one is added, standard copyright
 
 
 See [SPECORS_PRODUCT_SPEC.md](./SPECORS_PRODUCT_SPEC.md) for the complete product contract, engineering workstreams, and acceptance criteria.
+
+
+The desktop activation shortcut now starts microphone capture automatically when the offline speech model is installed. Local voice activity detection ends a spoken turn after approximately 1.4 seconds of detected silence; users can still stop capture manually. This first implementation uses a fixed local energy threshold and is not yet a calibrated, noise-robust VAD.
