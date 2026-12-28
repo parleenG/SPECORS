@@ -1,0 +1,18 @@
+# Node
+node_modules/
+dist/
+
+# Tauri build output
+src-tauri/target/
+src-tauri/gen/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Editor and OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
