@@ -58,6 +58,27 @@ describe("runRefinement", () => {
     expect(result).toMatchObject({ status: "blocked", reason: "missing-requirement" });
   });
 
+  it("rejects malformed provider output without throwing", async () => {
+    const analysis = analyzeIntent("Create a profile page.");
+    const malformed = {
+      id: "local-malformed",
+      mode: "local" as const,
+      refine: vi.fn(async () => ({ sentences: null }))
+    } as unknown as RefinementProvider;
+    const result = await runRefinement(analysis, malformed);
+    expect(result).toMatchObject({ status: "blocked", reason: "invalid-output" });
+  });
+
+  it("rejects provenance with multiple source IDs for one sentence", async () => {
+    const analysis = analyzeIntent("Create a profile page. Keep the current color palette.");
+    const local = provider("local", [
+      { text: "Create a profile page.", sourceRequirementIds: ["R1", "R2"] },
+      { text: "Keep the current color palette.", sourceRequirementIds: ["R2"] }
+    ]);
+    const result = await runRefinement(analysis, local);
+    expect(result).toMatchObject({ status: "blocked", reason: "invalid-provenance" });
+  });
+
   it("blocks providers when the request still needs clarification", async () => {
     const analysis = analyzeIntent("Make it better.");
     const local = provider("local", []);
