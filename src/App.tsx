@@ -67,6 +67,7 @@ export default function App() {
   const activeTargetRef = useRef<TargetSnapshot | null>(null);
   const preparedPromptRef = useRef<PreparedPrompt | null>(null);
   const captureRef = useRef<MicrophoneCapture | null>(null);
+  const sessionGenerationRef = useRef(0);
   const transcriptionChainRef = useRef<Promise<void>>(Promise.resolve());
   const speechModelRef = useRef(speechModel);
   const voiceStateRef = useRef(voiceState);
@@ -103,15 +104,19 @@ export default function App() {
       .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
     void listen<TargetSnapshot | null>("specors-activate", (event) => {
       if (!disposed) {
+        const sessionGeneration = ++sessionGenerationRef.current;
         activeTargetRef.current = event.payload;
         setActiveTarget(event.payload);
         setScreen("home");
-        window.setTimeout(() => { void startCapture(); }, 120);
+        window.setTimeout(() => {
+          if (sessionGenerationRef.current === sessionGeneration) void startCapture();
+        }, 120);
       }
     }).then((stop) => { if (disposed) stop(); else unlistenActivate = stop; })
       .catch(() => { if (!disposed) setNotice("Desktop activation events are unavailable."); });
     void listen("specors-dismiss", () => {
       if (disposed) return;
+      sessionGenerationRef.current += 1;
       captureRef.current?.dispose();
       captureRef.current = null;
       window.speechSynthesis?.cancel();
@@ -345,14 +350,21 @@ export default function App() {
       return;
     }
     const utterance = new SpeechSynthesisUtterance(question);
+    const sessionGeneration = sessionGenerationRef.current;
+    let approvalCaptureStarted = false;
+    const beginApprovalCapture = () => {
+      if (approvalCaptureStarted || sessionGenerationRef.current !== sessionGeneration) return;
+      approvalCaptureStarted = true;
+      captureModeRef.current = "approval";
+      voiceStateRef.current = "confirming";
+      setVoiceState("confirming");
+      void startCapture();
+    };
     utterance.voice = localVoice;
     utterance.rate = 0.96;
     utterance.pitch = 0.92;
-    utterance.onend = () => {
-      captureModeRef.current = "approval";
-      voiceStateRef.current = "confirming";
-      void startCapture();
-    };
+    utterance.onend = beginApprovalCapture;
+    utterance.onerror = beginApprovalCapture;
     window.speechSynthesis.speak(utterance);
   }
 
