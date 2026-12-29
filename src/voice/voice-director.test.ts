@@ -12,7 +12,7 @@ describe("VoiceDirector", () => {
 
   it("includes the selected destination in approval requests", () => {
     const director = new VoiceDirector();
-    expect(director.resolve({ type: "approval-requested", destination: "VS Code" }))
+    expect(director.resolve({ type: "approval-requested", destination: "VS Code", targetAvailable: true }))
       .toContain("into VS Code");
   });
 
