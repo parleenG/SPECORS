@@ -18,11 +18,12 @@ const MAX_FRAME_SAMPLES: usize = 8_192;
 const WAKE_KEYWORD: &str = "HEY SPEC";
 const KEYWORDS: &str = "▁HE Y ▁SP E C @HEY_SPEC :2.0 #0.25\n";
 
-const MODEL_FILES: [&str; 4] = [
+const MODEL_FILES: [&str; 5] = [
     "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
     "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
     "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
     "tokens.txt",
+    "bpe.model",
 ];
 
 #[derive(Default)]
@@ -54,7 +55,7 @@ fn required_model_paths(directory: &Path) -> Vec<PathBuf> {
 
 fn model_is_installed(directory: &Path) -> bool {
     let paths = required_model_paths(directory);
-    paths.len() == 4
+    paths.len() == 5
         && paths.iter().all(|path| {
             fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 256)
         })
@@ -105,9 +106,10 @@ fn install_model(directory: &Path) -> Result<(), String> {
     for entry in entries {
         let mut entry = entry.map_err(|error| format!("Could not read wake model archive entry: {error}"))?;
         let path = entry.path().map_err(|error| format!("Invalid wake model path: {error}"))?;
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
-        if !wanted.contains(&name) { continue; }
-        let destination = staging.join(name);
+        let Some(name) = path.file_name().and_then(|name| name.to_str()).map(str::to_owned) else { continue };
+        if !wanted.contains(&name.as_str()) { continue; }
+        drop(path);
+        let destination = staging.join(&name);
         let mut output = File::create(&destination)
             .map_err(|error| format!("Could not create model file {name}: {error}"))?;
         std::io::copy(&mut entry, &mut output)
@@ -156,6 +158,8 @@ pub fn start_wake_phrase_spotter(app: AppHandle, state: State<'_, WakePhraseStat
     config.model_config.transducer.decoder = Some(directory.join(MODEL_FILES[1]).to_string_lossy().into_owned());
     config.model_config.transducer.joiner = Some(directory.join(MODEL_FILES[2]).to_string_lossy().into_owned());
     config.model_config.tokens = Some(directory.join(MODEL_FILES[3]).to_string_lossy().into_owned());
+    config.model_config.modeling_unit = Some("bpe".to_string());
+    config.model_config.bpe_vocab = Some(directory.join(MODEL_FILES[4]).to_string_lossy().into_owned());
     config.model_config.provider = Some("cpu".to_string());
     config.model_config.num_threads = 1;
     config.keywords_buf = Some(KEYWORDS.to_string());
@@ -206,7 +210,8 @@ pub fn stop_wake_phrase_spotter(state: State<'_, WakePhraseState>) -> Result<(),
 
 #[cfg(test)]
 mod tests {
-    use super::{sha256, MAX_FRAME_SAMPLES, MODEL_ARCHIVE_SHA256, WAKE_KEYWORD};
+    use super::{sha256, MAX_FRAME_SAMPLES, MODEL_ARCHIVE_SHA256, WAKE_KEYWORD, KEYWORDS};
+    use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig, Wave};
 
     #[test]
     fn archive_hash_is_well_formed_and_sha256_implementation_is_correct() {
@@ -219,5 +224,38 @@ mod tests {
     fn wake_keyword_is_exact_and_frame_limit_is_bounded() {
         assert_eq!(WAKE_KEYWORD, "HEY SPEC");
         assert_eq!(MAX_FRAME_SAMPLES, 8192);
+        assert!(KEYWORDS.contains("@HEY_SPEC"));
+    }
+
+    #[test]
+    fn english_kws_runtime_smoke_test_when_model_fixture_is_available() {
+        let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else { return; };
+        let directory = std::path::PathBuf::from(directory);
+        let mut config = KeywordSpotterConfig::default();
+        config.model_config.transducer.encoder = Some(directory.join("encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx").to_string_lossy().into_owned());
+        config.model_config.transducer.decoder = Some(directory.join("decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx").to_string_lossy().into_owned());
+        config.model_config.transducer.joiner = Some(directory.join("joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx").to_string_lossy().into_owned());
+        config.model_config.tokens = Some(directory.join("tokens.txt").to_string_lossy().into_owned());
+        config.model_config.modeling_unit = Some("bpe".to_string());
+        config.model_config.bpe_vocab = Some(directory.join("bpe.model").to_string_lossy().into_owned());
+        config.model_config.provider = Some("cpu".to_string());
+        config.model_config.num_threads = 1;
+        config.keywords_file = Some(directory.join("keywords.txt").to_string_lossy().into_owned());
+        let spotter = KeywordSpotter::create(&config).expect("English KWS model should initialize");
+        let wave = Wave::read(directory.join("test_wavs/0.wav").to_string_lossy().as_ref())
+            .expect("upstream English KWS sample must load");
+        let stream = spotter.create_stream();
+        stream.accept_waveform(wave.sample_rate(), wave.samples());
+        stream.accept_waveform(wave.sample_rate(), &vec![0.0; (wave.sample_rate() / 2) as usize]);
+        stream.input_finished();
+        let mut detected = false;
+        while spotter.is_ready(&stream) {
+            spotter.decode(&stream);
+            if spotter.get_result(&stream).is_some_and(|result| !result.keyword.is_empty()) {
+                detected = true;
+                break;
+            }
+        }
+        assert!(detected, "upstream English keyword sample should be detected");
     }
 }

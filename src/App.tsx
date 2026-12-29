@@ -7,11 +7,13 @@ import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
 import { applySemanticSections, refineWithIndependentLocalVerifier, type LocalSemanticConfig } from "./intelligence/local-semantic";
 import { MicrophoneCapture } from "./speech/capture";
 import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
+import { WakePhraseCapture } from "./speech/wake-phrase";
 
 type Screen = "welcome" | "setup" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
 type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
 type SpeechModelStatus = { installed: boolean; sizeBytes: number | null };
+type WakePhraseModelStatus = { installed: boolean; modelDirectory: string };
 type TargetSnapshot = { windowId: string | null; title: string; appId: string; appName: string | null; processId: number | null };
 
 const destinations: { name: Destination; detail: string; mark: string }[] = [
@@ -64,6 +66,10 @@ export default function App() {
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
+  const [wakePhraseEnabled, setWakePhraseEnabled] = useState(() => localStorage.getItem("specors-wake-phrase-enabled") === "on");
+  const [wakePhraseModel, setWakePhraseModel] = useState<WakePhraseModelStatus>({ installed: false, modelDirectory: "" });
+  const [wakePhraseStatus, setWakePhraseStatus] = useState<"off" | "armed" | "starting" | "error">("off");
+  const [isDownloadingWakeModel, setIsDownloadingWakeModel] = useState(false);
   const [semanticEnabled, setSemanticEnabled] = useState(() => localStorage.getItem("specors-semantic-enabled") === "on");
   const [semanticUrl, setSemanticUrl] = useState(() => localStorage.getItem("specors-local-model-url") || "http://127.0.0.1:1234");
   const [engineerModel, setEngineerModel] = useState(() => localStorage.getItem("specors-engineer-model") || "");
@@ -72,6 +78,8 @@ export default function App() {
   const activeTargetRef = useRef<TargetSnapshot | null>(null);
   const preparedPromptRef = useRef<PreparedPrompt | null>(null);
   const captureRef = useRef<MicrophoneCapture | null>(null);
+  const wakeCaptureRef = useRef<WakePhraseCapture | null>(null);
+  const wakePhraseEnabledRef = useRef(wakePhraseEnabled);
   const sessionGenerationRef = useRef(0);
   const transcriptionChainRef = useRef<Promise<void>>(Promise.resolve());
   const speechModelRef = useRef(speechModel);
@@ -79,6 +87,7 @@ export default function App() {
   const captureModeRef = useRef<"request" | "approval">("request");
 
   useEffect(() => { speechModelRef.current = speechModel; }, [speechModel]);
+  useEffect(() => { wakePhraseEnabledRef.current = wakePhraseEnabled; }, [wakePhraseEnabled]);
   useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
   useEffect(() => { draftRef.current = draft; }, [draft]);
   useEffect(() => { activeTargetRef.current = activeTarget; }, [activeTarget]);
@@ -113,9 +122,11 @@ export default function App() {
         activeTargetRef.current = event.payload;
         setActiveTarget(event.payload);
         setScreen("home");
-        window.setTimeout(() => {
-          if (sessionGenerationRef.current === sessionGeneration) void startCapture();
-        }, 120);
+        void stopWakePhraseStandby().finally(() => {
+          window.setTimeout(() => {
+            if (sessionGenerationRef.current === sessionGeneration) void startCapture();
+          }, 120);
+        });
       }
     }).then((stop) => { if (disposed) stop(); else unlistenActivate = stop; })
       .catch(() => { if (!disposed) setNotice("Desktop activation events are unavailable."); });
@@ -129,11 +140,21 @@ export default function App() {
       voiceStateRef.current = "idle";
       setVoiceState("idle");
       setNotice("Session dismissed. Your draft is preserved.");
+      if (wakePhraseEnabledRef.current) window.setTimeout(() => void startWakePhraseStandby(), 500);
     }).then((stop) => { if (disposed) stop(); else unlistenDismiss = stop; })
       .catch(() => { if (!disposed) setNotice("Session dismissal event is unavailable."); });
     void invoke<SpeechModelStatus>("speech_model_status")
       .then((status) => { if (!disposed) setSpeechModel(status); })
       .catch(() => { if (!disposed) setNotice("Offline voice model status is unavailable."); });
+    void invoke<WakePhraseModelStatus>("wake_phrase_model_status")
+      .then((status) => {
+        if (disposed) return;
+        setWakePhraseModel(status);
+        if (status.installed && wakePhraseEnabledRef.current) {
+          window.setTimeout(() => { if (!disposed) void startWakePhraseStandby(); }, 600);
+        }
+      })
+      .catch(() => { if (!disposed) setWakePhraseStatus("error"); });
 
     return () => {
       disposed = true;
@@ -142,6 +163,7 @@ export default function App() {
       unlistenDismiss?.();
       captureRef.current?.dispose();
       captureRef.current = null;
+      void stopWakePhraseStandby();
     };
   }, []);
 
@@ -194,6 +216,100 @@ export default function App() {
     } finally {
       setIsDownloadingModel(false);
     }
+  }
+
+
+  async function downloadWakePhraseModel() {
+    if (isDownloadingWakeModel || !isTauri()) return;
+    setIsDownloadingWakeModel(true);
+    setNotice("Downloading the English wake phrase model. It is installed locally and verified before use.");
+    try {
+      await invoke("download_wake_phrase_model");
+      const status = await invoke<WakePhraseModelStatus>("wake_phrase_model_status");
+      setWakePhraseModel(status);
+      setNotice("English wake phrase model installed. Enable standby listening when you are ready.");
+    } catch (error) {
+      setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "The wake phrase model could not be installed.");
+    } finally {
+      setIsDownloadingWakeModel(false);
+    }
+  }
+
+  async function stopWakePhraseStandby() {
+    const capture = wakeCaptureRef.current;
+    wakeCaptureRef.current = null;
+    if (capture) await capture.dispose();
+    else if (isTauri()) await invoke("stop_wake_phrase_spotter").catch(() => undefined);
+    setWakePhraseStatus("off");
+  }
+
+  async function startWakePhraseStandby() {
+    if (!isTauri() || !wakePhraseEnabledRef.current || wakeCaptureRef.current) return;
+    if (voiceStateRef.current !== "idle" || captureRef.current) return;
+    if (!wakePhraseModel.installed) {
+      setWakePhraseStatus("error");
+      setNotice("Install the English wake phrase model before enabling standby listening.");
+      return;
+    }
+
+    setWakePhraseStatus("starting");
+    try {
+      await invoke("start_wake_phrase_spotter");
+      const capture = new WakePhraseCapture({
+        onWakePhrase: () => {
+          if (wakeCaptureRef.current === capture) wakeCaptureRef.current = null;
+          setWakePhraseStatus("off");
+          setNotice("Wake phrase detected. Opening SPECORS and starting your normal voice session.");
+          void invoke("activate_from_wake_phrase").catch((error) => {
+            setNotice(typeof error === "string" ? error : "Could not activate SPECORS from the wake phrase.");
+            if (wakePhraseEnabledRef.current) window.setTimeout(() => void startWakePhraseStandby(), 800);
+          });
+        },
+        onError: (error) => {
+          if (wakeCaptureRef.current === capture) wakeCaptureRef.current = null;
+          wakePhraseEnabledRef.current = false;
+          setWakePhraseEnabled(false);
+          localStorage.setItem("specors-wake-phrase-enabled", "off");
+          setWakePhraseStatus("error");
+          setNotice(error.message);
+        },
+      });
+      wakeCaptureRef.current = capture;
+      await capture.start();
+      if (wakeCaptureRef.current !== capture || !wakePhraseEnabledRef.current) {
+        await capture.dispose();
+        return;
+      }
+      setWakePhraseStatus("armed");
+      setNotice("Hey Spec standby is active. Audio is processed locally and is not recorded or transcribed.");
+    } catch (error) {
+      await invoke("stop_wake_phrase_spotter").catch(() => undefined);
+      wakeCaptureRef.current = null;
+      wakePhraseEnabledRef.current = false;
+      setWakePhraseEnabled(false);
+      localStorage.setItem("specors-wake-phrase-enabled", "off");
+      setWakePhraseStatus("error");
+      setNotice(error instanceof Error ? error.message : "Microphone access or local wake detection could not start.");
+    }
+  }
+
+  async function setWakePhrasePreference(enabled: boolean) {
+    if (!enabled) {
+      wakePhraseEnabledRef.current = false;
+      setWakePhraseEnabled(false);
+      localStorage.setItem("specors-wake-phrase-enabled", "off");
+      await stopWakePhraseStandby();
+      setNotice("Wake phrase standby is off. The microphone has been released.");
+      return;
+    }
+    if (!wakePhraseModel.installed) {
+      setNotice("Download the English wake phrase model before enabling standby listening.");
+      return;
+    }
+    wakePhraseEnabledRef.current = true;
+    setWakePhraseEnabled(true);
+    localStorage.setItem("specors-wake-phrase-enabled", "on");
+    await startWakePhraseStandby();
   }
 
   async function stopCapture() {
@@ -533,6 +649,12 @@ export default function App() {
           <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
           <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; pauses never end the session.</small></span><span className="setting-state">ACTIVE</span></div>
+          <div className="wake-phrase-settings">
+            <div className="setting-row"><span><b>Hey Spec wake phrase</b><small>Optional local standby. While armed, the microphone remains active and short audio frames are processed on this device only. No standby audio is saved or transcribed.</small></span><span className={wakePhraseStatus === "armed" ? "setting-state setting-state-active" : "setting-state"}>{wakePhraseStatus === "armed" ? "ARMED" : wakePhraseStatus === "starting" ? "STARTING" : wakePhraseStatus === "error" ? "ERROR" : "OFF"}</span></div>
+            {!wakePhraseModel.installed ? <div className="wake-model-install"><span>English keyword model · one-time 17 MB download</span><button className="model-download-button" onClick={downloadWakePhraseModel} disabled={isDownloadingWakeModel}>{isDownloadingWakeModel ? "Installing…" : "Install wake model"}</button></div> :
+              <label className="setting-row"><span><b>Enable standby listening</b><small>Say “Hey Spec” to open the overlay. Wake detection is not approval to insert or send anything.</small></span><input type="checkbox" checked={wakePhraseEnabled} onChange={(event) => { void setWakePhrasePreference(event.target.checked); }} /></label>}
+            <small className="semantic-note">Model: sherpa-onnx English GigaSpeech Zipformer KWS. Standby is disabled by default. You can switch it off here at any time; dismissing a session returns to standby only while this setting remains enabled.</small>
+          </div>
           <div className="semantic-settings">
             <label className="setting-row"><span><b>Local semantic refinement</b><small>Optional. Requires a local OpenAI-compatible server and two different local models.</small></span><input type="checkbox" checked={semanticEnabled} onChange={(event) => { const enabled = event.target.checked; setSemanticEnabled(enabled); localStorage.setItem("specors-semantic-enabled", enabled ? "on" : "off"); }} /></label>
             <label className="setting-label" htmlFor="semantic-url">Local model server</label>

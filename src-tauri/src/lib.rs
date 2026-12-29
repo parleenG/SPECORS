@@ -447,6 +447,27 @@ fn transcribe_pcm_bytes(model_path: &PathBuf, bytes: Vec<u8>) -> Result<String, 
 
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+fn show_overlay(app: &tauri::AppHandle) {
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        if overlay.is_visible().unwrap_or(false) {
+            return;
+        }
+        // Snapshot the foreground target before showing SPECORS.
+        let target = desktop_target::capture_active_target();
+        let _ = overlay.set_focusable(false);
+        let _ = overlay.set_always_on_top(true);
+        let _ = overlay.as_ref().window().move_window(Position::BottomCenter);
+        let _ = overlay.show();
+        let _ = app.emit_to("overlay", "specors-overlay-open", target.clone());
+        let _ = app.emit_to("main", "specors-activate", target);
+    }
+}
+
+#[tauri::command]
+fn activate_from_wake_phrase(app: tauri::AppHandle) {
+    show_overlay(&app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -462,18 +483,7 @@ pub fn run() {
                                 let _ = overlay.hide();
                                 let _ = app.emit_to("main", "specors-dismiss", ());
                             } else {
-                                // Snapshot the foreground target before showing SPECORS.
-                                let target = desktop_target::capture_active_target();
-                                let _ = overlay.set_focusable(false);
-                                let _ = overlay.set_always_on_top(true);
-                                let _ = overlay
-                                    .as_ref()
-                                    .window()
-                                    .move_window(Position::BottomCenter);
-                                let _ = overlay.show();
-                                let _ =
-                                    app.emit_to("overlay", "specors-overlay-open", target.clone());
-                                let _ = app.emit_to("main", "specors-activate", target);
+                                show_overlay(app);
                             }
                         }
                     }
@@ -487,6 +497,7 @@ pub fn run() {
             spool_audio_segment,
             transcribe_spooled_audio,
             local_semantic_model_chat,
+            activate_from_wake_phrase,
             wake_phrase::wake_phrase_model_status,
             wake_phrase::download_wake_phrase_model,
             wake_phrase::start_wake_phrase_spotter,
