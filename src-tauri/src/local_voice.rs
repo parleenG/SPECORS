@@ -20,7 +20,7 @@ const MAX_AUDIO_SECONDS: usize = 90;
 const SAMPLE_RATE: u32 = 24_000;
 const GEORGE_SPEAKER_ID: i32 = 9;
 const MODEL_ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2";
-// SHA-256 and byte length recorded for this exact upstream release asset.
+// Pinned from a published local measurement of this exact upstream asset; not a maintainer-signed checksum.
 const MODEL_ARCHIVE_SHA256: &str = "912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7";
 const MODEL_ARCHIVE_BYTES: u64 = 319_625_534;
 const MAX_MODEL_ARCHIVE_BYTES: u64 = 350 * 1024 * 1024;
