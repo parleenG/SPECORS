@@ -254,3 +254,42 @@ h1 em { color: var(--teal); font-style: normal; }
   .speech-model-panel { align-items: flex-start; flex-direction: column; }
   .model-progress-wrap { width: 100%; flex-basis: auto; }
 }
+
+
+/* Local semantic refinement */
+.semantic-model-panel {
+  border-color: rgba(133, 164, 229, .24);
+  background: linear-gradient(110deg, rgba(62, 83, 132, .2), rgba(10, 27, 36, .72));
+}
+.semantic-model-panel .speech-model-kicker { color: #a4b8f1; }
+.refinement-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 0 2px;
+}
+.refinement-suggestion {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid rgba(213, 164, 91, .28);
+  border-radius: 14px;
+  background: rgba(213, 164, 91, .055);
+}
+.refinement-suggestion .input-panel-top span {
+  color: #d8b777;
+}
+.refinement-suggestion .prepared-prompt {
+  max-height: 260px;
+  border-color: rgba(213, 164, 91, .16);
+}
+.refinement-suggestion .input-panel-bottom > span {
+  color: #d8b777;
+  font-size: 9px;
+}
+@media (max-width: 520px) {
+  .refinement-suggestion .input-panel-bottom {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
