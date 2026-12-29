@@ -11,6 +11,7 @@ type PendingCue = {
   message: string;
   priority: number;
   sequence: number;
+  speak: SpeakMessage;
   resolve: () => void;
 };
 
@@ -47,6 +48,7 @@ export class VoiceDirector {
         message,
         priority: this.priorityFor(cue),
         sequence: this.sequence++,
+        speak,
         resolve,
       };
 
@@ -66,7 +68,7 @@ export class VoiceDirector {
 
       this.queue.push(item);
       this.queue.sort((a, b) => b.priority - a.priority || a.sequence - b.sequence);
-      void this.drain(speak);
+      void this.drain();
     });
   }
 
@@ -80,14 +82,14 @@ export class VoiceDirector {
     this.lastSpokenAt = 0;
   }
 
-  private async drain(speak: SpeakMessage): Promise<void> {
+  private async drain(): Promise<void> {
     if (this.draining) return;
     this.draining = true;
     try {
       while (this.queue.length > 0) {
         const item = this.queue.shift()!;
         try {
-          await speak(item.message);
+          await item.speak(item.message);
         } catch {
           // Voice output is best-effort; a failed cue must not block later cues.
         } finally {
@@ -96,7 +98,7 @@ export class VoiceDirector {
       }
     } finally {
       this.draining = false;
-      if (this.queue.length > 0) void this.drain(speak);
+      if (this.queue.length > 0) void this.drain();
     }
   }
 
