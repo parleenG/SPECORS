@@ -64,6 +64,8 @@ export default function App() {
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const [activeTarget, setActiveTarget] = useState<TargetSnapshot | null>(null);
+  const activeTargetRef = useRef<TargetSnapshot | null>(null);
+  const preparedPromptRef = useRef<PreparedPrompt | null>(null);
   const captureRef = useRef<MicrophoneCapture | null>(null);
   const transcriptionChainRef = useRef<Promise<void>>(Promise.resolve());
   const speechModelRef = useRef(speechModel);
@@ -73,6 +75,8 @@ export default function App() {
   useEffect(() => { speechModelRef.current = speechModel; }, [speechModel]);
   useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
   useEffect(() => { draftRef.current = draft; }, [draft]);
+  useEffect(() => { activeTargetRef.current = activeTarget; }, [activeTarget]);
+  useEffect(() => { preparedPromptRef.current = preparedPrompt; }, [preparedPrompt]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -99,6 +103,7 @@ export default function App() {
       .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
     void listen<TargetSnapshot | null>("specors-activate", (event) => {
       if (!disposed) {
+        activeTargetRef.current = event.payload;
         setActiveTarget(event.payload);
         setScreen("home");
         window.setTimeout(() => { void startCapture(); }, 120);
@@ -194,11 +199,13 @@ export default function App() {
         const approval = classifyApprovalResponse(transcript);
         if (approval === "approve") {
           captureModeRef.current = "request";
-          if (activeTarget && preparedPrompt && isTauri()) {
+          const target = activeTargetRef.current;
+          const prompt = preparedPromptRef.current;
+          if (target && prompt && isTauri()) {
             try {
               await invoke("insert_approved_text", {
-                snapshot: activeTarget,
-                text: preparedPrompt.prompt,
+                snapshot: target,
+                text: prompt.prompt,
                 approved: true,
               });
               setVoiceState("review");
@@ -242,6 +249,7 @@ export default function App() {
       draftRef.current = combinedDraft;
       setDraft(combinedDraft);
       const result = preparePrompt(combinedDraft);
+      preparedPromptRef.current = result;
       setPreparedPrompt(result);
       if (result.analysis.clarifications.length > 0 || !result.analysis.isActionable || !result.fidelity.passed) {
         setVoiceState("review");
@@ -315,8 +323,9 @@ export default function App() {
   }
 
   function askForApproval() {
-    const targetName = activeTarget?.appName || activeTarget?.appId || destination;
-    const question = activeTarget
+    const target = activeTargetRef.current;
+    const targetName = target?.appName || target?.appId || destination;
+    const question = target
       ? `May I type the prepared prompt into the currently focused window in ${targetName}? Make sure its prompt box is selected. I will not press send. Say yes, or say not yet to continue speaking.`
       : `I could not identify an external target window. May I copy the prepared prompt instead? Say yes, or say not yet to continue speaking.`;
     if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
@@ -464,7 +473,7 @@ export default function App() {
         </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
-          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
           <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={prepareDraft} disabled={!draft.trim()}>Prepare prompt <Icon name="arrow" size={15}/></button></div>
         </div>
         {preparedPrompt && <section className="input-panel prompt-review" aria-live="polite">
