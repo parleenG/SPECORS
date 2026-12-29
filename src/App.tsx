@@ -259,7 +259,7 @@ export default function App() {
         setVoiceState("confirming");
         const target = activeTargetRef.current;
         const targetName = target?.appName || target?.appId || destination;
-        setNotice(`Prompt prepared. Active target: ${targetName}. Asking permission to use the copy fallback.`);
+        setNotice(`Prompt prepared. Active target: ${targetName}. Asking permission before native insertion.`);
         askForApproval();
       }
     } catch (error) {
