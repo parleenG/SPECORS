@@ -8,6 +8,7 @@ import { applySemanticSections, refineWithIndependentLocalVerifier, type LocalSe
 import { MicrophoneCapture } from "./speech/capture";
 import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
 import { WakePhraseCapture } from "./speech/wake-phrase";
+import { canStartWakePhraseStandby } from "./speech/wake-phrase-lifecycle";
 import { VoiceDirector, type VoiceCue } from "./voice/voice-director";
 
 type Screen = "welcome" | "setup" | "home";
@@ -371,10 +372,16 @@ export default function App() {
   }
 
   async function startWakePhraseStandby() {
-    if (!isTauri() || !wakePhraseEnabledRef.current || wakeCaptureRef.current || wakeStartInFlightRef.current) return;
-    // Check all non-startable states before acquiring the in-flight lock.
-    // Returning after setting the lock would permanently prevent later retries.
-    if (voiceStateRef.current !== "idle" || captureRef.current) return;
+    if (!canStartWakePhraseStandby({
+      isDesktop: isTauri(),
+      enabled: wakePhraseEnabledRef.current,
+      hasCapture: Boolean(wakeCaptureRef.current),
+      startInFlight: wakeStartInFlightRef.current,
+      voiceIdle: voiceStateRef.current === "idle",
+      hasVoiceCapture: Boolean(captureRef.current),
+    })) return;
+    // Keep every early-return condition above the in-flight lock so retries
+    // remain possible after a session ends or the model becomes available.
     if (!wakePhraseModel.installed) {
       setWakePhraseStatus("error");
       setNotice("Install the English wake phrase model before enabling standby listening.");
