@@ -61,4 +61,7 @@ jobs:
         run: npm test
 
       - name: Build desktop bundle
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "10.15"
+          CMAKE_OSX_DEPLOYMENT_TARGET: "10.15"
         run: npm run tauri -- build
