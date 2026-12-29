@@ -66,7 +66,16 @@ Exit criteria:
 - Windows, macOS, and Linux desktop runtime checks pass; Linux Wayland compatibility is documented separately.
 
 ## Phase 4 — Polish
-**Status: Planned**
+**Status: In progress**
+
+Voice output:
+- [x] Add native local Kokoro synthesis through sherpa-onnx 2.0.4 with the planned George speaker ID and bounded PCM WAV output.
+- [x] Route desktop voice feedback through the native engine when its model assets are present, retaining local system TTS as fallback.
+- [x] Add interruption handling for current/pending native speech and silent-mode cancellation.
+- [ ] Build a verified, license-reviewed one-click model installer and asset lifecycle.
+- [ ] Implement the typed VoiceDirector, queue policy, barge-in coordination with ASR, and microphone/TTS ownership.
+- [ ] Run native synthesis and audible voice identity tests offline on Windows, macOS, and Linux.
+
 
 Deliverables:
 - Cross-platform reliability.
