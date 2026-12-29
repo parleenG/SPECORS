@@ -15,6 +15,7 @@ use tauri_plugin_positioner::{Position, WindowExt};
 
 mod desktop_target;
 mod native_insertion;
+mod wake_phrase;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 const SPEECH_MODEL_URL: &str =
@@ -449,6 +450,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(wake_phrase::WakePhraseState::default())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_positioner::init())
         .plugin(
@@ -485,6 +487,11 @@ pub fn run() {
             spool_audio_segment,
             transcribe_spooled_audio,
             local_semantic_model_chat,
+            wake_phrase::wake_phrase_model_status,
+            wake_phrase::download_wake_phrase_model,
+            wake_phrase::start_wake_phrase_spotter,
+            wake_phrase::process_wake_phrase_audio,
+            wake_phrase::stop_wake_phrase_spotter,
             desktop_target::verify_active_target_snapshot,
             native_insertion::insert_approved_text
         ])
