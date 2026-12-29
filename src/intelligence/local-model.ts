@@ -60,9 +60,10 @@ export async function ensureLocalSemanticModelLoaded(modelPath: string): Promise
       model: MODEL_ID,
       path: modelPath,
       kind: "chat",
-      n_ctx: 4096,
-      n_batch: 256,
-      n_ubatch: 128,
+      mobile_preset: "low-ram",
+      n_ctx: 3072,
+      n_batch: 128,
+      n_ubatch: 64,
       n_threads: threads,
       n_gpu_layers: 0,
       use_mmap: true
