@@ -372,10 +372,8 @@ export default function App() {
 
   async function startWakePhraseStandby() {
     if (!isTauri() || !wakePhraseEnabledRef.current || wakeCaptureRef.current || wakeStartInFlightRef.current) return;
-    wakeStartInFlightRef.current = true;
-    const startGeneration = ++wakeStartGenerationRef.current;
-    voiceDirectorRef.current.cancelPending();
-    stopVoicePlayback();
+    // Check all non-startable states before acquiring the in-flight lock.
+    // Returning after setting the lock would permanently prevent later retries.
     if (voiceStateRef.current !== "idle" || captureRef.current) return;
     if (!wakePhraseModel.installed) {
       setWakePhraseStatus("error");
@@ -383,6 +381,10 @@ export default function App() {
       return;
     }
 
+    wakeStartInFlightRef.current = true;
+    const startGeneration = ++wakeStartGenerationRef.current;
+    voiceDirectorRef.current.cancelPending();
+    stopVoicePlayback();
     setWakePhraseStatus("starting");
     try {
       await invoke("start_wake_phrase_spotter");
