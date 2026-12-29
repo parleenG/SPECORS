@@ -62,8 +62,9 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 - Wake-word detection: local and optional.
 - Speech recognition: local, multilingual where supported, with chunked long-session processing.
 - Turn boundary: local voice-activity detection may identify approximately one second of silence as a candidate pause. This triggers prompt preparation and a spoken/visible permission request; it must not deactivate the overall SPECORS session. A negative, ambiguous, or interrupted answer returns to listening.
-- Text-to-speech: current implementation uses an installed local system voice through the desktop webview speech engine, with a silent-mode preference. Dedicated bundled voice selection and detailed voice controls remain future work.
-- Spoken status should be concise and interruptible.
+- Text-to-speech: native local Kokoro synthesis can use the George (bm_george) voice after the user explicitly installs the model. An installed local system voice remains the fallback.
+- Voice output has local speed, volume, voice and silent-mode preferences; native George is currently the single bundled-model speaker.
+- Spoken status should be concise. Playback can be cancelled on dismissal, new capture and silent mode; voice-driven barge-in is not implemented.
 - The application must never imply that it is listening when the microphone is not active.
 
 ## Privacy and user control
@@ -115,8 +116,10 @@ Implemented on the current development branch:
 Known release gates:
 - The current target snapshot verifies the external application/window, not the destination application's internal editable composer. The user must focus the intended prompt field before activation. Composer-level accessibility detection and reliable focus restoration are not implemented.
 - Enigo insertion, overlay non-focus behavior, background microphone continuity, permissions, cancellation, and clipboard fallback still require real desktop runtime tests on Windows, macOS, and Linux. Linux Wayland is not a universal supported target.
-- Wake phrase detection, bundled local semantic models/model management, dedicated bundled TTS, configurable shortcut UI, and capability reporting are not yet implemented. Optional semantic refinement requires the user to install and run a compatible local inference server and configure two distinct model IDs.
-- The local system speech voice is used for spoken prompts where available; users can disable it.
+- Wake phrase detection is integrated only as an opt-in prototype; the custom "Hey Spec" BPE token sequence and acoustic false-activation/miss rates are not validated. Keep it off by default.
+- Native Kokoro TTS and its installer are integrated, but packaged offline playback and audible speaker identity are not validated. The model digest is a locally measured integrity pin, not an upstream-signed checksum.
+- First-party semantic model installation/lifecycle management, configurable shortcut UI, and a complete capability-reporting system are not implemented. Optional semantic refinement requires a user-installed compatible local inference server and two distinct model IDs.
+- Voice-driven barge-in, a bounded priority queue, and a complete VoiceDirector state machine remain incomplete.
 - CI passing is necessary but does not replace real application-level runtime validation.
 
 Do not describe the current branch as production-ready until all acceptance criteria above have been met and the cross-platform runtime release gates have been signed off.
