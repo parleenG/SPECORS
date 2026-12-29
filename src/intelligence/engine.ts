@@ -1,3 +1,5 @@
+# src/intelligence/engine.ts
+
 export type RequirementKind = "goal" | "requirement" | "constraint" | "exclusion" | "context";
 
 export interface SourceRequirement {
@@ -66,7 +68,7 @@ function cleanLine(value: string): string {
 function splitRequirements(input: string): string[] {
   return input
     .replace(/\r\n?/g, "\n")
-    .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9])/)
+    .split(/\n+|(?<=[.!?])\s+/)
     .map(cleanLine)
     .filter(Boolean);
 }
@@ -87,7 +89,7 @@ function hasConcreteSubject(text: string): boolean {
   const words = text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.length >= 3
     && !/^(it|this|that|they|them)\b/i.test(text)
-    && !/^(please\\s+)?(help|fix|update|change|improve|make|do)\\s+(me|it|this|that)\\b/i.test(text);
+    && !/^(please\s+)?(help|fix|update|change|improve|make|do)\s+(me|it|this|that)\b/i.test(text);
 }
 
 function findClarifications(requirements: SourceRequirement[]): Clarification[] {
@@ -208,30 +210,54 @@ function sectionFor(kind: RequirementKind): string {
 export function validateFidelity(analysis: IntentAnalysis, sections: PromptSection[]) {
   const sourceById = new Map(analysis.requirements.map((item) => [item.id, item.text]));
   const represented = new Set<string>();
+  const duplicateRequirementIds = new Set<string>();
+  const unknownRequirementIds = new Set<string>();
   const unsupportedAdditions: string[] = [];
 
   for (const section of sections) {
-    section.requirementIds.forEach((id, index) => {
-      const sourceText = sourceById.get(id);
+    const rowCount = Math.max(section.requirementIds.length, section.lines.length);
+    for (let index = 0; index < rowCount; index += 1) {
+      const id = section.requirementIds[index];
       const outputText = section.lines[index];
-      if (!sourceText || outputText !== sourceText) {
+
+      if (id === undefined) {
         if (outputText) unsupportedAdditions.push(outputText);
-        return;
+        continue;
+      }
+
+      const sourceText = sourceById.get(id);
+      if (sourceText === undefined) {
+        unknownRequirementIds.add(id);
+        if (outputText) unsupportedAdditions.push(outputText);
+        continue;
+      }
+
+      if (represented.has(id)) duplicateRequirementIds.add(id);
+      if (outputText !== sourceText) {
+        if (outputText) unsupportedAdditions.push(outputText);
+        continue;
       }
       represented.add(id);
-    });
-    if (section.lines.length > section.requirementIds.length) {
-      unsupportedAdditions.push(...section.lines.slice(section.requirementIds.length));
     }
   }
 
-  const missing = analysis.requirements.filter((item) => !represented.has(item.id));
-  const representedRequirementCount = analysis.requirements.length - missing.length;
+  const missingRequirementIds = analysis.requirements
+    .filter((item) => !represented.has(item.id))
+    .map((item) => item.id);
+  const representedRequirementCount = analysis.requirements.length - missingRequirementIds.length;
+  const duplicateIds = [...duplicateRequirementIds];
+  const unknownIds = [...unknownRequirementIds];
   return {
     sourceRequirementCount: analysis.requirements.length,
     representedRequirementCount,
+    missingRequirementIds,
+    duplicateRequirementIds: duplicateIds,
+    unknownRequirementIds: unknownIds,
     unsupportedAdditions,
-    passed: missing.length === 0 && unsupportedAdditions.length === 0
+    passed: missingRequirementIds.length === 0
+      && duplicateIds.length === 0
+      && unknownIds.length === 0
+      && unsupportedAdditions.length === 0
   };
 }
 
