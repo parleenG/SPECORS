@@ -40,16 +40,24 @@ Reference material:
 - Add replayable positive, negative, noisy-room, speech-similarity, and repeated-trigger audio fixtures before enabling the feature by default.
 - Measure false activations per hour and missed detections across quiet, typical, and noisy conditions. Do not ship an unmeasured always-on default.
 
-## Integration gates before adding a dependency
+## Remaining production validation gates
 
-1. Verify current crate API and licensing; pin an exact crate version.
-2. Build a minimal Rust spike on Windows, macOS, and Linux before integrating it into the main app.
-3. Measure binary/package size and idle CPU/RAM with the selected KWS model.
-4. Select a redistributable model with published provenance, license, and SHA-256.
-5. Verify the phrase model supports the English phrase "Hey Spec" with an acceptable false-activation rate.
-6. Test microphone permission, device switching, suspend/resume, TTS echo, shutdown, and shortcut coexistence.
-7. Only then add a model manager, settings UI, and production lifecycle.
+1. Complete licensing and redistribution review for the pinned sherpa-onnx crate and selected model.
+2. Validate the exact custom BPE keyword encoding for "Hey Spec"; the current smoke test uses the upstream model's sample keyword file and does not prove the custom phrase works.
+3. Add human-reviewed positive and negative audio fixtures, including similar-sounding phrases and noisy-room samples.
+4. Measure false activations per hour, missed detections, CPU, memory, and package size on representative hardware.
+5. Test microphone permission loss, device removal/change, suspend/resume, TTS echo, app shutdown, and shortcut coexistence.
+6. Verify the standby microphone is released on every failure, dismissal, and app lifecycle path.
+7. Complete Windows, macOS, and Linux packaged desktop runtime tests before calling the feature supported.
 
-## Current status
+## Current implementation status
 
-Design decision only. No wake-word dependency or model is bundled, and no always-on microphone capture is enabled by this document. The Rust binding and upstream example demonstrate a plausible implementation route, not a completed SPECORS integration or a validated model.
+An opt-in prototype is integrated, with wake mode off by default:
+- The app can install the pinned English KWS model and initialize the native sherpa-onnx keyword spotter.
+- Standby audio is captured with an AudioWorklet, resampled to 16 kHz, grouped into bounded in-memory frames, and passed to the native spotter sequentially.
+- Standby audio is not written to disk, transcribed, or sent to a network service.
+- A confirmed keyword result stops standby capture before entering the ordinary voice-session activation path.
+- Microphone-track termination and processor errors stop standby mode and report an error.
+- The wake phrase is not insertion approval; explicit prompt approval remains required.
+
+This is an implementation prototype, not a validated wake-word feature. The custom BPE representation for "Hey Spec" has not yet been proven with representative audio. The current optional upstream-fixture smoke test exercises the upstream keyword file, not SPECORS's custom keyword. False-activation and missed-detection rates have not been measured. Keep the feature off by default and do not advertise it as production-supported until every remaining gate above passes.
