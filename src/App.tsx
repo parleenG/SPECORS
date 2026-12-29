@@ -194,11 +194,15 @@ export default function App() {
   async function stopCapture() {
     const capture = captureRef.current;
     if (!capture) return;
+    const sessionGeneration = sessionGenerationRef.current;
     captureRef.current = null;
     setVoiceState("thinking");
     setNotice("Transcribing locally. Your recording is not uploaded.");
     try {
       const transcriptParts = await capture.stop();
+      // Dismissal invalidates any transcription still in flight. Never mutate
+      // the draft, restart capture, or initiate insertion for a stale session.
+      if (sessionGenerationRef.current !== sessionGeneration) return;
       const transcript = transcriptParts.join(" ").trim();
       if (captureModeRef.current === "approval") {
         const approval = classifyApprovalResponse(transcript);
@@ -272,6 +276,7 @@ export default function App() {
       // stopCapture has already detached this instance from captureRef, so
       // dispose it explicitly on every unsuccessful shutdown path.
       capture.dispose();
+      if (sessionGenerationRef.current !== sessionGeneration) return;
       setVoiceState("idle");
       voiceStateRef.current = "idle";
       setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "Transcription failed. Your typed draft has been preserved.");
