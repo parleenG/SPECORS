@@ -120,32 +120,35 @@ export class MicrophoneCapture {
       throw new Error("Microphone capture is unavailable in this desktop environment.");
     }
 
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: false
     });
 
     if (this.disposed) {
-      this.stream.getTracks().forEach((track) => track.stop());
-      this.stream = null;
+      stream.getTracks().forEach((track) => track.stop());
       throw new Error("Microphone capture was cancelled.");
     }
+    this.stream = stream;
 
     try {
-      this.context = new AudioContext();
-      await this.context.audioWorklet.addModule(captureWorkletUrl);
-      await this.context.resume();
-      this.sampleRate = this.context.sampleRate;
-      this.pauseDetector = new PauseDetector(this.context.sampleRate);
-      this.source = this.context.createMediaStreamSource(this.stream);
-      this.processor = new AudioWorkletNode(this.context, "specors-capture-processor", {
+      const context = new AudioContext();
+      this.context = context;
+      await context.audioWorklet.addModule(captureWorkletUrl);
+      if (this.disposed) throw new Error("Microphone capture was cancelled.");
+      await context.resume();
+      if (this.disposed) throw new Error("Microphone capture was cancelled.");
+      this.sampleRate = context.sampleRate;
+      this.pauseDetector = new PauseDetector(context.sampleRate);
+      this.source = context.createMediaStreamSource(stream);
+      this.processor = new AudioWorkletNode(context, "specors-capture-processor", {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         channelCount: 1,
         channelCountMode: "explicit",
         channelInterpretation: "speakers",
       });
-      this.mute = this.context.createGain();
+      this.mute = context.createGain();
       this.mute.gain.value = 0;
 
       this.processor.onprocessorerror = () => {
@@ -170,7 +173,7 @@ export class MicrophoneCapture {
 
       this.source.connect(this.processor);
       this.processor.connect(this.mute);
-      this.mute.connect(this.context.destination);
+      this.mute.connect(context.destination);
     } catch (error) {
       this.dispose();
       throw error;
