@@ -80,8 +80,9 @@ fn extract_verified_model(archive_path: &Path, staging: &Path) -> Result<(), Str
         let mut entry = entry_result.map_err(|error| format!("Could not read model archive entry: {error}"))?;
         if !entry.header().entry_type().is_file() { continue; }
         let entry_path = entry.path().map_err(|error| format!("Invalid model archive path: {error}"))?;
-        let Some(name) = safe_archive_file_path(&entry_path) else { continue; };
-        let limit = match name {
+        let Some(name) = safe_archive_file_path(&entry_path).map(str::to_owned) else { continue; };
+        drop(entry_path);
+        let limit = match name.as_str() {
             "model.onnx" => 380 * 1024 * 1024,
             "voices.bin" => 16 * 1024 * 1024,
             "tokens.txt" => 1024 * 1024,
@@ -97,7 +98,7 @@ fn extract_verified_model(archive_path: &Path, staging: &Path) -> Result<(), Str
         if extracted_total > MAX_EXTRACTED_BYTES {
             return Err("Model archive expands beyond the allowed installation size.".into());
         }
-        let destination = staging.join(name);
+        let destination = staging.join(&name);
         let mut output = OpenOptions::new().write(true).create_new(true).open(&destination)
             .map_err(|error| format!("Could not create model asset {name}: {error}"))?;
         let mut bounded = (&mut entry).take(limit + 1);
@@ -107,7 +108,7 @@ fn extract_verified_model(archive_path: &Path, staging: &Path) -> Result<(), Str
             return Err(format!("Model archive entry {name} did not match its declared size."));
         }
         output.sync_all().map_err(|error| format!("Could not flush model asset {name}: {error}"))?;
-        match name {
+        match name.as_str() {
             "model.onnx" => seen_model = true,
             "voices.bin" => seen_voices = true,
             "tokens.txt" => seen_tokens = true,
