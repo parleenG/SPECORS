@@ -109,12 +109,15 @@ Implemented on the current development branch:
 - Local pause detection that triggers request preparation and a spoken approval step. A decline or unclear response returns to listening; the overall session can be dismissed independently.
 - Explicit spoken approval before the initial Enigo-based native text insertion path. The captured application/process/window identity is revalidated immediately before typing. SPECORS never presses Enter or triggers Send.
 - A manual copy fallback when there is no detected target or native insertion is unavailable.
-- Deterministic intent extraction and source-faithful prompt structuring. A local semantic rewriting model is not yet integrated.
+- Deterministic intent extraction and source-faithful prompt structuring remain the authoritative fallback.
+- Optional embedded local inference through llama-crab with an explicit download of Qwen3 1.7B Q4_K_M (approximately 1.28 GB). The file is SHA-256 verified, stored in the app's local data directory, and loaded only when refinement is requested or a voice handoff is prepared.
+- Structured local wording suggestions map each generated sentence to one source requirement. Conservative checks reject missing or duplicate provenance and changes to protected numbers, identifiers, quoted values, named terms, and constraint tokens. The user must review the suggestion; these checks are not a semantic-equivalence proof. Any model or validation failure falls back to the deterministic source-faithful prompt.
 
 Known release gates:
 - The current target snapshot verifies the external application/window, not the destination application's internal editable composer. The user must focus the intended prompt field before activation. Composer-level accessibility detection and reliable focus restoration are not implemented.
 - Enigo insertion, overlay non-focus behavior, background microphone continuity, permissions, cancellation, and clipboard fallback still require real desktop runtime tests on Windows, macOS, and Linux. Linux Wayland is not a universal supported target.
-- Wake phrase detection, bundled local semantic prompt engineering, dedicated bundled TTS, configurable shortcut UI, and capability reporting are not yet implemented.
+- The Qwen3 model download, integrity verification, llama-crab compilation, actual local inference quality, RAM/CPU use, and packaged-app model-path behavior still require real desktop runtime tests on supported hardware.
+- Wake phrase detection, dedicated bundled TTS, configurable shortcut UI, and capability reporting are not yet implemented.
 - The local system speech voice is used for spoken prompts where available; users can disable it.
 - CI passing is necessary but does not replace real application-level runtime validation.
 
