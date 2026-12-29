@@ -47,6 +47,14 @@ jobs:
           $libclangPath = Split-Path $clang
           "LIBCLANG_PATH=$libclangPath" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      - name: Configure static MSVC CRT for whisper.cpp (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $toolchain = Join-Path $env:GITHUB_WORKSPACE "src-tauri\cmake\static-msvc.toolchain.cmake"
+          if (-not (Test-Path $toolchain)) { throw "MSVC toolchain file not found: $toolchain" }
+          "CMAKE_TOOLCHAIN_FILE=$toolchain" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
