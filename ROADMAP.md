@@ -48,6 +48,10 @@ Exit criteria:
 ## Phase 3 — Integration
 **Status: In progress**
 
+Wake phrase discovery:
+- [x] Select a candidate local keyword-spotting architecture and document lifecycle, privacy, false-activation, licensing, and cross-platform validation gates in WAKE_PHRASE_DESIGN.md.
+- [ ] Build and benchmark a minimal native keyword-spotting spike before integrating a dependency or enabling standby microphone capture.
+
 Deliverables:
 - [ ] Curated application support list and capability matrix.
 - [ ] Application-specific editable-composer detection and focus restoration.
