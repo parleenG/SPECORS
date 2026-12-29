@@ -47,4 +47,72 @@ describe("VoiceDirector", () => {
     director.reset();
     expect(director.resolve(cue)).not.toBeNull();
   });
+
+  it("serializes speech and plays queued cues by priority", async () => {
+    const director = new VoiceDirector();
+    const spoken: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const speak = async (message: string) => {
+      spoken.push(message);
+      if (spoken.length === 1) await firstGate;
+    };
+
+    const first = director.enqueue({ type: "prompt-ready", needsClarification: false }, speak);
+    const low = director.enqueue({ type: "preview" }, speak);
+    const critical = director.enqueue({
+      type: "approval-requested", destination: "Cursor", targetAvailable: true,
+    }, speak);
+    releaseFirst();
+    await Promise.all([first, low, critical]);
+
+    expect(spoken).toHaveLength(3);
+    expect(spoken[0]).toContain("prompt is ready");
+    expect(spoken[1]).toContain("May I type");
+    expect(spoken[2]).toContain("Hello. I'm SPECORS");
+  });
+
+  it("bounds pending announcements and retains the higher-priority cue", async () => {
+    const director = new VoiceDirector();
+    const spoken: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const speak = async (message: string) => {
+      spoken.push(message);
+      if (spoken.length === 1) await firstGate;
+    };
+
+    const first = director.enqueue({ type: "prompt-ready", needsClarification: false }, speak);
+    const queued = [
+      director.enqueue({ type: "preview" }, speak),
+      director.enqueue({ type: "prompt-ready", needsClarification: true }, speak),
+      director.enqueue({ type: "prompt-copied" }, speak),
+      director.enqueue({ type: "approval-requested", destination: "Cursor", targetAvailable: true }, speak),
+    ];
+    releaseFirst();
+    await Promise.all([first, ...queued]);
+
+    expect(spoken).toHaveLength(4);
+    expect(spoken.some((message) => message.includes("May I type"))).toBe(true);
+    expect(spoken.some((message) => message.startsWith("Hello. I'm SPECORS"))).toBe(false);
+  });
+
+  it("cancels queued announcements without interrupting the active utterance", async () => {
+    const director = new VoiceDirector();
+    const spoken: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const speak = async (message: string) => {
+      spoken.push(message);
+      if (spoken.length === 1) await firstGate;
+    };
+
+    const first = director.enqueue({ type: "prompt-ready", needsClarification: false }, speak);
+    const queued = director.enqueue({ type: "preview" }, speak);
+    director.cancelPending();
+    releaseFirst();
+    await Promise.all([first, queued]);
+
+    expect(spoken).toHaveLength(1);
+  });
 });
