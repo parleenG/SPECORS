@@ -10,7 +10,7 @@ Keep prompt intelligence independent from desktop interaction. The intelligence 
 - **Frontend:** React + TypeScript + Vite.
 - **Native boundary:** Rust.
 - **Global activation:** Tauri global-shortcut plugin.
-- **Approved text handoff:** Tauri clipboard-manager plugin.
+- **Approved text handoff:** Enigo native keyboard input behind a Rust/Tauri approval command, with Tauri clipboard-manager as an explicit fallback.
 
 See [TECH_STACK.md](TECH_STACK.md) for decisions and trade-offs.
 
@@ -133,4 +133,4 @@ Treat Enigo as a platform input adapter, not proof of universal support. Keep pl
 
 ## 9. Current implementation boundary
 
-The Phase 1 prototype establishes the desktop shell, global activation, and clipboard handoff. Prompt transformation, voice capture, target-specific composer detection, and direct insertion are not implemented in this foundation milestone.
+The current branch includes the desktop shell, global activation, non-focusable overlay, local AudioWorklet capture, Whisper transcription, spoken approval, and an initial Enigo insertion adapter. The adapter revalidates the external window identity but does not verify the internal composer field or restore focus. It must remain capability-limited until runtime-tested on each supported OS. Linux Wayland is not a verified universal target. Prompt transformation remains deterministic and does not yet use a local semantic language model.
