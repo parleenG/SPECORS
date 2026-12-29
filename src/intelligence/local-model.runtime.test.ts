@@ -42,6 +42,8 @@ describe("local semantic model adapter", () => {
       model: "specors-qwen3-1.7b",
       path: "/local/models/qwen.gguf",
       kind: "chat",
+      mobile_preset: "low-ram",
+      n_ctx: 3072,
       n_gpu_layers: 0
     }));
     expect(runtime.create).toHaveBeenCalledOnce();
