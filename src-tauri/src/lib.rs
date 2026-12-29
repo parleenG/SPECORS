@@ -223,6 +223,13 @@ fn download_semantic_model_file(path: &PathBuf, app: &AppHandle) -> Result<(), S
     let _install_guard = SEMANTIC_MODEL_INSTALL_LOCK
         .lock()
         .map_err(|_| "The local prompt model installer is temporarily unavailable.")?;
+    let backup = path.with_extension("gguf.backup");
+    // Recover a prior install interrupted between moving the old model aside
+    // and promoting the newly verified file.
+    if !path.exists() && backup.exists() {
+        fs::rename(&backup, path)
+            .map_err(|error| format!("Could not recover the previous local prompt model: {error}"))?;
+    }
     if path.exists()
         && fs::metadata(path)
             .ok()
@@ -307,7 +314,6 @@ fn download_semantic_model_file(path: &PathBuf, app: &AppHandle) -> Result<(), S
 
     // Preserve a previously installed model until the verified replacement is
     // in place. A failed rename must not destroy the working copy.
-    let backup = path.with_extension("gguf.backup");
     if backup.exists() {
         fs::remove_file(&backup)
             .map_err(|error| format!("Could not clear stale model backup: {error}"))?;
