@@ -18,7 +18,6 @@ const MAX_ARCHIVE_BYTES: usize = 24 * 1024 * 1024;
 const SAMPLE_RATE: i32 = 16_000;
 const MAX_FRAME_SAMPLES: usize = 8_192;
 const WAKE_KEYWORD: &str = "HEY SPEC";
-const KEYWORDS: &str = "▁HE Y ▁SP E C @HEY_SPEC :2.0 #0.25\n";
 
 const MODEL_FILES: [&str; 5] = [
     "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
@@ -70,7 +69,7 @@ fn build_keyword_buffer(bpe_model: &Path) -> Result<String, String> {
     if pieces.is_empty() || pieces.iter().any(|piece| piece.is_empty() || piece == "<unk>") {
         return Err("The configured wake phrase could not be represented by the model tokenizer.".into());
     }
-    Ok(format!("{} @HEY_SPEC :2.0 #0.25\\n", pieces.join(" ")))
+    Ok(format!("{} @HEY_SPEC :2.0 #0.25\n", pieces.join(" ")))
 }
 
 fn model_is_installed(directory: &Path) -> bool {
