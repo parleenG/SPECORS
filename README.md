@@ -75,11 +75,12 @@ The local speech model is deliberately small. Recognition quality varies by lang
 - Active coding-app detection.
 - Target-agnostic composer-level detection and automatic focus restoration. The current native handoff types only into the still-focused, identity-verified window; it does not inspect the target application's internal editor field.
 - Fully verified overlay focus behavior on Windows, macOS, and Linux; the current branch includes a dedicated compact, non-focusable floating overlay, but cross-platform runtime behavior still needs device testing.
+- Validated "Hey Spec" wake activation. The optional prototype is integrated, but its custom BPE keyword encoding, false-activation rate, and missed-detection rate remain unproven; it stays disabled by default.
 - Voice-driven barge-in while SPECORS is speaking, a bounded priority queue, and a complete conversational VoiceDirector state machine. The initial typed cue policy is implemented, but interruption currently waits for the approval question to finish before opening the microphone.
 - Packaged offline Kokoro playback and audible George identity validation on Windows, macOS, and Linux. The native engine and installer are integrated but have not passed desktop runtime acceptance tests.
 - Automatic submission to coding applications (intentionally excluded; users always press Send themselves).
 
-The global activation shortcut (Ctrl/Cmd + Shift + Space) opens the compact, non-focusable floating overlay and starts microphone capture automatically when the local speech model and microphone permission are ready. It does not yet provide wake-word activation.
+The global activation shortcut (Ctrl/Cmd + Shift + Space) opens the compact, non-focusable floating overlay and starts microphone capture automatically when the local speech model and microphone permission are ready. An optional local "Hey Spec" wake-phrase prototype is also present and remains off by default; custom phrase detection and acoustic performance have not yet passed validation.
 
 ## Project status
 
