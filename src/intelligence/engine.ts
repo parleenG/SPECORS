@@ -38,6 +38,9 @@ export interface PreparedPrompt {
   fidelity: {
     sourceRequirementCount: number;
     representedRequirementCount: number;
+    missingRequirementIds: string[];
+    duplicateRequirementIds: string[];
+    unknownRequirementIds: string[];
     unsupportedAdditions: string[];
     passed: boolean;
   };
