@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-The first Phase 2 slice is a local, deterministic request-analysis pipeline. It does not call a model, upload prompt text, or claim to perform semantic rewriting.
+The deterministic analysis pipeline remains the source-grounded baseline. An optional local-only semantic refinement path is now available in the desktop app; it uses two configured local model IDs and accepts paraphrases only after strict provenance validation and an explicit second-pass verifier approval. The deterministic pipeline remains the fallback.
 
 Pipeline:
 
@@ -32,13 +32,13 @@ Pipeline:
 - Exact duplicate removal is safe; semantic duplicate detection is not yet implemented.
 - Voice capture is now an optional local slice: the user explicitly downloads a SHA-256-verified multilingual Whisper tiny model, grants microphone permission, and starts each recording. Audio is resampled to 16 kHz mono PCM and transcribed on-device; no recording is uploaded. Captures are capped at 45 seconds.
 - The small Whisper model is a privacy- and storage-conscious baseline, not a promise of high accuracy in every language or acoustic environment. Transcripts must be reviewed by the user.
-- No external model/provider integration is configured.
+- No cloud model/provider is configured. Optional semantic processing is restricted to a user-managed loopback inference server.
 
 ## Additional Phase 2 implementation
 
 - A provider-independent refinement interface separates local and cloud processing modes.
 - Cloud providers are blocked unless the caller supplies provider-specific consent with a disclosure version and timestamp.
-- Every output sentence must map to exactly one source requirement ID and match its source wording exactly. Semantic paraphrasing remains disabled until a separate verifier is available and tested.
+- Every semantic output sentence must map to exactly one source requirement ID. A separate configured verifier model must approve the proposed rewrite; uncertainty, malformed output, missing provenance, or unsupported additions cause deterministic fallback. Model-based verification is a safety layer, not a formal proof.
 - Missing requirements, duplicate provenance, unsupported additions, malformed provider output, and requests needing clarification are rejected.
 - Ambiguous pronouns are resolved only when exactly one earlier concrete requirement provides context; zero or multiple possible antecedents trigger clarification.
 - Regression tests cover provider consent, malformed output, provenance tampering, omissions, scope expansion, and pronoun ambiguity.
@@ -47,7 +47,7 @@ Pipeline:
 
 - Validate local speech capture and Whisper builds across Windows, macOS, and Linux.
 - Add adversarial evaluation beyond the current targeted regression suite.
-- Design semantic rewriting only after an explicit provider choice and a trustworthy semantic verifier exist.
+- Build a human-reviewed semantic evaluation corpus and measure verifier false-acceptance, omission, contradiction, and scope-expansion rates before enabling semantic refinement by default.
 
 ## Verification
 
