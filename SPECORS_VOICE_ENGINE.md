@@ -79,11 +79,19 @@ A preview action should synthesize a short original test sentence. Preference ch
 
 ## Current implementation status (2026-12-29)
 
+Implemented in PR #8:
 - Local Whisper ASR and the explicit approval flow exist.
-- Short status feedback currently uses the browser's installed local system voices.
-- Preferences now expose local system voice selection, rate, pitch, volume, and a preview action. This is a compatibility/fallback layer, not the dedicated bundled SPECORS voice.
-- The native Kokoro TTS engine, verified model installer, VoiceDirector, cancellable playback controller, and actual offline runtime tests are **not yet implemented**.
-- Do not label the product as having a dedicated offline voice until the Kokoro engine has been integrated and exercised in a packaged desktop build.
+- A native Rust Kokoro synthesis module now uses the pinned sherpa-onnx 2.0.4 `OfflineTts` API, with the published `bm_george` speaker ID (9), CPU inference, bounded text/output, and PCM16 WAV encoding.
+- Tauri commands expose local voice asset status and synthesis. Synthesis runs in a blocking worker rather than on the UI thread; the native engine is cached for reuse.
+- Frontend status feedback prefers the native Kokoro engine when its assets are present, with local system speech as a compatibility fallback.
+- Native playback is replaceable and interruptible; silent mode and session dismissal cancel pending/current speech.
+- Preferences retain local system voice selection, rate, pitch, volume, and preview controls. The native engine currently fixes its speaker to George; additional Kokoro voices are not exposed yet.
+
+Still incomplete:
+- The Kokoro model installer is not implemented. Runtime expects `model.onnx`, `voices.bin`, and `tokens.txt` under the app data directory `models/kokoro-en-v0_19`. No unverified archive is downloaded automatically.
+- Model archive integrity, full license/redistribution review, installer progress/recovery, and asset cleanup remain release gates.
+- The dedicated engine has not yet been compiled or exercised in a packaged desktop build in this workspace. Do not claim the dedicated voice is ready until fresh CI and offline playback tests pass.
+- A typed VoiceDirector and bounded conversational speech policy are not yet integrated; current output is driven by existing status callbacks.
 
 ## Acceptance tests before claiming completion
 
