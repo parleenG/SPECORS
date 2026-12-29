@@ -54,18 +54,6 @@ fn emit_install_progress(app: &AppHandle, phase: &'static str, percent: u8, mess
     });
 }
 
-fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file = File::open(path).map_err(|error| format!("Could not read model archive: {error}"))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    loop {
-        let count = file.read(&mut buffer).map_err(|error| format!("Could not hash model archive: {error}"))?;
-        if count == 0 { break; }
-        hasher.update(&buffer[..count]);
-    }
-    Ok(format!("{:x}", hasher.finalize()))
-}
-
 fn safe_archive_file_path(path: &Path) -> Option<&str> {
     let components: Vec<_> = path.components().collect();
     if components.len() != 2 { return None; }
