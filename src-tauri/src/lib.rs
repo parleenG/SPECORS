@@ -4,7 +4,10 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::PathBuf,
-    sync::{atomic::{AtomicU64, Ordering}, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
@@ -28,7 +31,10 @@ static AUDIO_SPOOL_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 // race past the global pending-audio disk budget.
 static AUDIO_SPOOL_LOCK: Mutex<()> = Mutex::new(());
 
-fn ensure_audio_spool_capacity(pending_bytes: u64, incoming_bytes: usize) -> Result<(), &'static str> {
+fn ensure_audio_spool_capacity(
+    pending_bytes: u64,
+    incoming_bytes: usize,
+) -> Result<(), &'static str> {
     let incoming_bytes = u64::try_from(incoming_bytes).unwrap_or(u64::MAX);
     if pending_bytes.saturating_add(incoming_bytes) > MAX_PENDING_AUDIO_BYTES {
         return Err("Local transcription is behind. Capture has been paused to protect memory and disk space; try again after processing catches up.");
@@ -56,8 +62,8 @@ fn speech_model_status(app: AppHandle) -> Result<SpeechModelStatus, String> {
     let path = speech_model_path(&app)?;
     let metadata = fs::metadata(&path).ok();
     let size_bytes = metadata.map(|item| item.len());
-    let installed = size_bytes.is_some_and(|size| size > 50 * 1024 * 1024)
-        && verify_model_file(&path);
+    let installed =
+        size_bytes.is_some_and(|size| size > 50 * 1024 * 1024) && verify_model_file(&path);
     Ok(SpeechModelStatus {
         installed,
         size_bytes,
@@ -68,20 +74,24 @@ fn speech_model_status(app: AppHandle) -> Result<SpeechModelStatus, String> {
 async fn download_speech_model(app: AppHandle) -> Result<(), String> {
     let path = speech_model_path(&app)?;
     let progress_app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        download_model(&path, &progress_app)
-    })
-    .await
-    .map_err(|error| format!("Model download task failed: {error}"))?
+    tauri::async_runtime::spawn_blocking(move || download_model(&path, &progress_app))
+        .await
+        .map_err(|error| format!("Model download task failed: {error}"))?
 }
 
 fn verify_model_file(path: &PathBuf) -> bool {
-    let Ok(mut file) = File::open(path) else { return false; };
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
     let mut hasher = Sha256::new();
     let mut buffer = [0_u8; 64 * 1024];
     loop {
-        let Ok(count) = file.read(&mut buffer) else { return false; };
-        if count == 0 { break; }
+        let Ok(count) = file.read(&mut buffer) else {
+            return false;
+        };
+        if count == 0 {
+            break;
+        }
         hasher.update(&buffer[..count]);
     }
     format!("{:x}", hasher.finalize()) == SPEECH_MODEL_SHA256
@@ -94,7 +104,8 @@ fn download_model(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
     }
 
     let directory = path.parent().ok_or("Invalid model directory")?;
-    fs::create_dir_all(directory).map_err(|error| format!("Could not create model directory: {error}"))?;
+    fs::create_dir_all(directory)
+        .map_err(|error| format!("Could not create model directory: {error}"))?;
     let partial = path.with_extension("bin.part");
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(20))
@@ -107,12 +118,16 @@ fn download_model(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
         .and_then(reqwest::blocking::Response::error_for_status)
         .map_err(|error| format!("Could not download the offline speech model: {error}"))?;
 
-    if response.content_length().is_some_and(|size| size > MAX_MODEL_BYTES) {
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_MODEL_BYTES)
+    {
         return Err("The speech model download exceeded the allowed size.".into());
     }
 
     let expected_size = response.content_length();
-    let mut file = File::create(&partial).map_err(|error| format!("Could not create model file: {error}"))?;
+    let mut file =
+        File::create(&partial).map_err(|error| format!("Could not create model file: {error}"))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0_u8; 64 * 1024];
     let mut downloaded = 0_u64;
@@ -139,7 +154,8 @@ fn download_model(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
         }
     }
 
-    file.sync_all().map_err(|error| format!("Could not finalize model file: {error}"))?;
+    file.sync_all()
+        .map_err(|error| format!("Could not finalize model file: {error}"))?;
     let actual_hash = format!("{:x}", hasher.finalize());
     if actual_hash != SPEECH_MODEL_SHA256 {
         let _ = fs::remove_file(&partial);
@@ -148,9 +164,11 @@ fn download_model(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
 
     drop(file);
     if path.exists() {
-        fs::remove_file(path).map_err(|error| format!("Could not replace old speech model: {error}"))?;
+        fs::remove_file(path)
+            .map_err(|error| format!("Could not replace old speech model: {error}"))?;
     }
-    fs::rename(&partial, path).map_err(|error| format!("Could not install speech model: {error}"))?;
+    fs::rename(&partial, path)
+        .map_err(|error| format!("Could not install speech model: {error}"))?;
     let _ = app.emit("speech-model-progress", 100_u8);
     Ok(())
 }
@@ -188,11 +206,15 @@ fn write_spooled_audio_segment(app: &AppHandle, pcm_base64: String) -> Result<St
     for entry in fs::read_dir(&directory)
         .map_err(|error| format!("Could not inspect local audio cache: {error}"))?
     {
-        let entry = entry.map_err(|error| format!("Could not inspect audio cache entry: {error}"))?;
-        if entry.path().extension().is_some_and(|extension| extension == "pcm") {
-            pending_bytes = pending_bytes.saturating_add(
-                entry.metadata().map(|metadata| metadata.len()).unwrap_or(0),
-            );
+        let entry =
+            entry.map_err(|error| format!("Could not inspect audio cache entry: {error}"))?;
+        if entry
+            .path()
+            .extension()
+            .is_some_and(|extension| extension == "pcm")
+        {
+            pending_bytes = pending_bytes
+                .saturating_add(entry.metadata().map(|metadata| metadata.len()).unwrap_or(0));
         }
     }
     ensure_audio_spool_capacity(pending_bytes, bytes.len()).map_err(str::to_owned)?;
@@ -211,17 +233,17 @@ fn write_spooled_audio_segment(app: &AppHandle, pcm_base64: String) -> Result<St
 
 #[tauri::command]
 async fn spool_audio_segment(app: AppHandle, pcm_base64: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        write_spooled_audio_segment(&app, pcm_base64)
-    })
-    .await
-    .map_err(|error| format!("Audio spool task failed: {error}"))?
+    tauri::async_runtime::spawn_blocking(move || write_spooled_audio_segment(&app, pcm_base64))
+        .await
+        .map_err(|error| format!("Audio spool task failed: {error}"))?
 }
 
 #[tauri::command]
 async fn transcribe_spooled_audio(app: AppHandle, spool_id: String) -> Result<String, String> {
     if spool_id.is_empty()
-        || !spool_id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-')
+        || !spool_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
     {
         return Err("Invalid local audio segment identifier.".into());
     }
@@ -243,10 +265,18 @@ async fn transcribe_spooled_audio(app: AppHandle, spool_id: String) -> Result<St
 }
 
 fn cleanup_audio_spool(app: &AppHandle) {
-    let Ok(directory) = audio_spool_directory(app) else { return; };
-    let Ok(entries) = fs::read_dir(directory) else { return; };
+    let Ok(directory) = audio_spool_directory(app) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
     for entry in entries.flatten() {
-        if entry.path().extension().is_some_and(|extension| extension == "pcm") {
+        if entry
+            .path()
+            .extension()
+            .is_some_and(|extension| extension == "pcm")
+        {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -255,11 +285,9 @@ fn cleanup_audio_spool(app: &AppHandle) {
 #[tauri::command]
 async fn transcribe_audio(app: AppHandle, pcm_base64: String) -> Result<String, String> {
     let model_path = speech_model_path(&app)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        transcribe_pcm(&model_path, &pcm_base64)
-    })
-    .await
-    .map_err(|error| format!("Transcription task failed: {error}"))?
+    tauri::async_runtime::spawn_blocking(move || transcribe_pcm(&model_path, &pcm_base64))
+        .await
+        .map_err(|error| format!("Transcription task failed: {error}"))?
 }
 
 fn transcribe_pcm(model_path: &PathBuf, pcm_base64: &str) -> Result<String, String> {
@@ -327,7 +355,9 @@ fn transcribe_pcm_bytes(model_path: &PathBuf, bytes: Vec<u8>) -> Result<String, 
 
     let transcript = transcript.trim().to_string();
     if transcript.is_empty() {
-        return Err("No speech was recognized. Try speaking a little closer to the microphone.".into());
+        return Err(
+            "No speech was recognized. Try speaking a little closer to the microphone.".into(),
+        );
     }
     Ok(transcript)
 }
@@ -352,9 +382,13 @@ pub fn run() {
                                 let target = desktop_target::capture_active_target();
                                 let _ = overlay.set_focusable(false);
                                 let _ = overlay.set_always_on_top(true);
-                                let _ = overlay.as_ref().window().move_window(Position::BottomCenter);
+                                let _ = overlay
+                                    .as_ref()
+                                    .window()
+                                    .move_window(Position::BottomCenter);
                                 let _ = overlay.show();
-                                let _ = app.emit_to("overlay", "specors-overlay-open", target.clone());
+                                let _ =
+                                    app.emit_to("overlay", "specors-overlay-open", target.clone());
                                 let _ = app.emit_to("main", "specors-activate", target);
                             }
                         }
@@ -362,7 +396,15 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![speech_model_status, download_speech_model, transcribe_audio, spool_audio_segment, transcribe_spooled_audio, desktop_target::verify_active_target_snapshot, native_insertion::insert_approved_text])
+        .invoke_handler(tauri::generate_handler![
+            speech_model_status,
+            download_speech_model,
+            transcribe_audio,
+            spool_audio_segment,
+            transcribe_spooled_audio,
+            desktop_target::verify_active_target_snapshot,
+            native_insertion::insert_approved_text
+        ])
         .setup(|app| {
             cleanup_audio_spool(app.handle());
             app.global_shortcut()
@@ -373,14 +415,16 @@ pub fn run() {
         .expect("error while running SPECORS");
 }
 
-
 #[cfg(test)]
 mod audio_spool_tests {
     use super::{ensure_audio_spool_capacity, MAX_PENDING_AUDIO_BYTES};
 
     #[test]
     fn audio_spool_accepts_a_segment_that_fits_exactly_within_the_budget() {
-        assert_eq!(ensure_audio_spool_capacity(MAX_PENDING_AUDIO_BYTES - 1024, 1024), Ok(()));
+        assert_eq!(
+            ensure_audio_spool_capacity(MAX_PENDING_AUDIO_BYTES - 1024, 1024),
+            Ok(())
+        );
     }
 
     #[test]

@@ -4,7 +4,11 @@ use enigo::{Enigo, Keyboard, Settings};
 const MAX_INSERTION_BYTES: usize = 100_000;
 
 /// Validate the user-approved insertion request before any OS input is emitted.
-fn validate_request(snapshot: &TargetSnapshot, text: &str, approved: bool) -> Result<(), &'static str> {
+fn validate_request(
+    snapshot: &TargetSnapshot,
+    text: &str,
+    approved: bool,
+) -> Result<(), &'static str> {
     if !approved {
         return Err("Insertion requires explicit user approval.");
     }
@@ -44,9 +48,9 @@ pub fn insert_approved_text(
         return Err("The active application or window changed before typing. Nothing was inserted. Return to the intended prompt box and activate SPECORS again.".into());
     }
 
-    enigo
-        .text(&text)
-        .map_err(|error| format!("Text insertion failed. The prompt remains available in SPECORS: {error}"))?;
+    enigo.text(&text).map_err(|error| {
+        format!("Text insertion failed. The prompt remains available in SPECORS: {error}")
+    })?;
 
     Ok(())
 }
@@ -93,7 +97,10 @@ mod tests {
 
     #[test]
     fn insertion_accepts_approved_bounded_prompt_with_target_identity() {
-        assert_eq!(validate_request(&target(), "Build a dashboard", true), Ok(()));
+        assert_eq!(
+            validate_request(&target(), "Build a dashboard", true),
+            Ok(())
+        );
     }
 
     #[test]
