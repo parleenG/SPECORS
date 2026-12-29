@@ -7,9 +7,23 @@ export type VoiceCue =
   | { type: "prompt-copied" }
   | { type: "preview" };
 
+type PendingCue = {
+  message: string;
+  priority: number;
+  sequence: number;
+  resolve: () => void;
+};
+
+type SpeakMessage = (message: string) => Promise<void>;
+
+const MAX_PENDING_CUES = 3;
+
 export class VoiceDirector {
   private lastMessage = "";
   private lastSpokenAt = 0;
+  private queue: PendingCue[] = [];
+  private draining = false;
+  private sequence = 0;
 
   resolve(cue: VoiceCue): string | null {
     const message = this.messageFor(cue).trim();
@@ -24,9 +38,83 @@ export class VoiceDirector {
     return message;
   }
 
+  enqueue(cue: VoiceCue, speak: SpeakMessage): Promise<void> {
+    const message = this.resolve(cue);
+    if (!message) return Promise.resolve();
+
+    return new Promise((resolve) => {
+      const item: PendingCue = {
+        message,
+        priority: this.priorityFor(cue),
+        sequence: this.sequence++,
+        resolve,
+      };
+
+      if (this.queue.length >= MAX_PENDING_CUES) {
+        let lowestIndex = 0;
+        for (let index = 1; index < this.queue.length; index += 1) {
+          if (this.queue[index].priority < this.queue[lowestIndex].priority) {
+            lowestIndex = index;
+          }
+        }
+        if (this.queue[lowestIndex].priority >= item.priority) {
+          resolve();
+          return;
+        }
+        this.queue.splice(lowestIndex, 1)[0].resolve();
+      }
+
+      this.queue.push(item);
+      this.queue.sort((a, b) => b.priority - a.priority || a.sequence - b.sequence);
+      void this.drain(speak);
+    });
+  }
+
+  cancelPending(): void {
+    for (const item of this.queue.splice(0)) item.resolve();
+  }
+
   reset(): void {
+    this.cancelPending();
     this.lastMessage = "";
     this.lastSpokenAt = 0;
+  }
+
+  private async drain(speak: SpeakMessage): Promise<void> {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      while (this.queue.length > 0) {
+        const item = this.queue.shift()!;
+        try {
+          await speak(item.message);
+        } catch {
+          // Voice output is best-effort; a failed cue must not block later cues.
+        } finally {
+          item.resolve();
+        }
+      }
+    } finally {
+      this.draining = false;
+      if (this.queue.length > 0) void this.drain(speak);
+    }
+  }
+
+  private priorityFor(cue: VoiceCue): number {
+    switch (cue.type) {
+      case "approval-requested":
+      case "insertion-failed":
+        return 100;
+      case "clarification-needed":
+        return 90;
+      case "prompt-typed":
+      case "prompt-copied":
+        return 70;
+      case "prompt-ready":
+        return 50;
+      case "preview":
+        return 10;
+    }
   }
 
   private messageFor(cue: VoiceCue): string {
