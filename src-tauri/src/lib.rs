@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_positioner::{Position, WindowExt};
 
 mod desktop_target;
+mod local_voice;
 mod native_insertion;
 mod wake_phrase;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
@@ -497,6 +498,8 @@ pub fn run() {
             spool_audio_segment,
             transcribe_spooled_audio,
             local_semantic_model_chat,
+            local_voice::voice_engine_status,
+            local_voice::synthesize_local_voice,
             activate_from_wake_phrase,
             wake_phrase::wake_phrase_model_status,
             wake_phrase::download_wake_phrase_model,
