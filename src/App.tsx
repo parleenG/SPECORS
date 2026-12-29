@@ -643,7 +643,7 @@ export default function App() {
             <div className="input-panel-top"><label>LOCAL MODEL SUGGESTION</label><span>REVIEW AGAINST SOURCE BEFORE USE</span></div>
             <pre className="prepared-prompt">{refinementSuggestion.prompt}</pre>
             <div className="input-panel-bottom">
-              <span>{selectedRefinement ? "Selected for handoff" : "Not selected · original wording remains active"}</span>
+              <span>{selectedRefinement ? "Current handoff wording · waiting for approval" : "Not selected · original wording remains active"}</span>
               <button className="secondary-button" onClick={selectRefinementSuggestion} disabled={!!selectedRefinement}>
                 {selectedRefinement ? "Selected" : "Use suggested wording"}
               </button>
