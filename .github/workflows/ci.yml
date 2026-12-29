@@ -1,7 +1,7 @@
 name: Desktop foundation CI
 
 concurrency:
-  group: specors-ci-${{ github.event.pull_request.number || github.ref }}
+  group: specors-ci-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 on:
@@ -63,6 +63,9 @@ jobs:
 
       - name: Intelligence regression tests
         run: npm test
+
+      - name: Native Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Build desktop bundle
         env:
