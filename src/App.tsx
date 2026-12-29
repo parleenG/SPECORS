@@ -73,6 +73,7 @@ export default function App() {
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngineStatus>({ installed: false, voiceId: "bm_george", speakerId: 9, sampleRate: 24000, modelDirectory: "models/kokoro-en-v0_19" });
   const nativeVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const nativeVoiceRequestRef = useRef(0);
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const [wakePhraseEnabled, setWakePhraseEnabled] = useState(() => localStorage.getItem("specors-wake-phrase-enabled") === "on");
@@ -158,6 +159,7 @@ export default function App() {
       window.speechSynthesis?.cancel();
       nativeVoiceAudioRef.current?.pause();
       nativeVoiceAudioRef.current = null;
+      nativeVoiceRequestRef.current += 1;
       captureModeRef.current = "request";
       voiceStateRef.current = "idle";
       setVoiceState("idle");
@@ -205,12 +207,14 @@ export default function App() {
     window.speechSynthesis?.cancel();
     nativeVoiceAudioRef.current?.pause();
     nativeVoiceAudioRef.current = null;
+    const requestId = ++nativeVoiceRequestRef.current;
     void (async () => {
       if (isTauri() && voiceEngine.installed) {
         try {
           const speech = await invoke<SynthesizedSpeech>("synthesize_local_voice", {
             text: message, speed: voiceRate, speakerId: voiceEngine.speakerId
           });
+          if (requestId !== nativeVoiceRequestRef.current || !voiceFeedbackEnabled) return;
           const audio = new Audio("data:" + speech.mimeType + ";base64," + speech.audioBase64);
           audio.volume = voiceVolume;
           nativeVoiceAudioRef.current = audio;
@@ -696,7 +700,7 @@ export default function App() {
           <div className="modal-heading"><div><div className="setup-kicker">YOUR WORKSPACE</div><h2 id="settings-title">Preferences</h2></div><button className="icon-button" aria-label="Close preferences" onClick={() => setShowSettings(false)}><Icon name="close"/></button></div>
           <label className="setting-label" htmlFor="preferred-app">Preferred coding app</label>
           <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
-          <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
+          <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) { window.speechSynthesis?.cancel(); nativeVoiceRequestRef.current += 1; nativeVoiceAudioRef.current?.pause(); nativeVoiceAudioRef.current = null; } }} /></label>
           <div className="voice-controls">
             <div className="setting-row"><span><b>Dedicated SPECORS voice</b><small>{voiceEngine.installed ? "Kokoro offline engine · George · generated on this device" : "Native Kokoro engine is wired in; its model assets are not installed yet."}</small></span><span className={voiceEngine.installed ? "setting-state setting-state-active" : "setting-state"}>{voiceEngine.installed ? "READY" : "NOT INSTALLED"}</span></div>
             {!voiceEngine.installed && <small className="semantic-note">Model directory: app data / {voiceEngine.modelDirectory}. A verified one-click model installer is still pending; SPECORS will not download an unverified archive.</small>}
