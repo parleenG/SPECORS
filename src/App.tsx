@@ -16,6 +16,7 @@ type SpeechModelStatus = { installed: boolean; sizeBytes: number | null };
 type WakePhraseModelStatus = { installed: boolean; modelDirectory: string };
 type VoiceEngineStatus = { installed: boolean; voiceId: string; speakerId: number; sampleRate: number; modelDirectory: string };
 type SynthesizedSpeech = { audioBase64: string; mimeType: string; sampleRate: number; durationMs: number; voiceId: string };
+type VoiceModelProgress = { phase: string; percent: number; message: string };
 type TargetSnapshot = { windowId: string | null; title: string; appId: string; appName: string | null; processId: number | null };
 
 const destinations: { name: Destination; detail: string; mark: string }[] = [
@@ -72,6 +73,8 @@ export default function App() {
   const [voiceVolume, setVoiceVolume] = useState(() => Number(localStorage.getItem("specors-voice-volume") || "0.85"));
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngineStatus>({ installed: false, voiceId: "bm_george", speakerId: 9, sampleRate: 24000, modelDirectory: "models/kokoro-en-v0_19" });
+  const [voiceInstallProgress, setVoiceInstallProgress] = useState<VoiceModelProgress | null>(null);
+  const [isInstallingVoiceModel, setIsInstallingVoiceModel] = useState(false);
   const nativeVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const nativeVoiceRequestRef = useRef(0);
   const [modelProgress, setModelProgress] = useState<number | null>(null);
@@ -133,7 +136,11 @@ export default function App() {
     let unlisten: (() => void) | undefined;
     let unlistenActivate: (() => void) | undefined;
     let unlistenDismiss: (() => void) | undefined;
+    let unlistenVoiceModel: (() => void) | undefined;
 
+    void listen<VoiceModelProgress>("voice-model-install-progress", (event) => { if (!disposed) setVoiceInstallProgress(event.payload); })
+      .then((stop) => { if (disposed) stop(); else unlistenVoiceModel = stop; })
+      .catch(() => { if (!disposed) setNotice("Dedicated voice installation progress is unavailable."); });
     void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
       .then((stop) => { if (disposed) stop(); else unlisten = stop; })
       .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
@@ -188,6 +195,7 @@ export default function App() {
       unlisten?.();
       unlistenActivate?.();
       unlistenDismiss?.();
+      unlistenVoiceModel?.();
       captureRef.current?.dispose();
       captureRef.current = null;
       void stopWakePhraseStandby();
@@ -253,6 +261,27 @@ export default function App() {
   function finishSetup() {
     localStorage.setItem("specors-onboarded", "yes");
     setScreen("home");
+  }
+
+  async function installDedicatedVoiceModel() {
+    if (isInstallingVoiceModel || !isTauri()) {
+      if (!isTauri()) setNotice("Dedicated voice installation is available in the desktop app.");
+      return;
+    }
+    setIsInstallingVoiceModel(true);
+    setVoiceInstallProgress({ phase: "download", percent: 0, message: "Preparing the official Kokoro model download…" });
+    setNotice("Installing the dedicated SPECORS voice. The one-time download is approximately 320 MB.");
+    try {
+      const status = await invoke<VoiceEngineStatus>("install_local_voice_model");
+      setVoiceEngine(status);
+      setVoiceInstallProgress({ phase: "complete", percent: 100, message: "George is installed and ready for local speech." });
+      setNotice("Dedicated SPECORS voice installed. Speech generation will now run locally.");
+    } catch (error) {
+      setVoiceInstallProgress(null);
+      setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "Dedicated voice installation failed. No incomplete model was activated.");
+    } finally {
+      setIsInstallingVoiceModel(false);
+    }
   }
 
   async function downloadVoiceModel() {
@@ -711,7 +740,9 @@ export default function App() {
           <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) { window.speechSynthesis?.cancel(); nativeVoiceRequestRef.current += 1; nativeVoiceAudioRef.current?.pause(); nativeVoiceAudioRef.current = null; } }} /></label>
           <div className="voice-controls">
             <div className="setting-row"><span><b>Dedicated SPECORS voice</b><small>{voiceEngine.installed ? "Kokoro offline engine · George · generated on this device" : "Native Kokoro engine is wired in; its model assets are not installed yet."}</small></span><span className={voiceEngine.installed ? "setting-state setting-state-active" : "setting-state"}>{voiceEngine.installed ? "READY" : "NOT INSTALLED"}</span></div>
-            {!voiceEngine.installed && <small className="semantic-note">Model directory: app data / {voiceEngine.modelDirectory}. A verified one-click model installer is still pending; SPECORS will not download an unverified archive.</small>}
+            {!voiceEngine.installed && <div className="wake-model-install"><span>One-time official model download · approximately 320 MB · verified before activation</span><button className="model-download-button" onClick={installDedicatedVoiceModel} disabled={isInstallingVoiceModel}>{isInstallingVoiceModel ? "Installing…" : "Install George voice"}</button></div>}
+            {voiceInstallProgress && <div className="model-progress-wrap"><div className="model-progress-track"><i style={{ width: voiceInstallProgress.percent + "%" }}/></div><small>{voiceInstallProgress.message} · {voiceInstallProgress.percent}%</small></div>}
+            <small className="semantic-note">Model assets stay in app data / {voiceEngine.modelDirectory}. Speech is generated on this device; the model download is the only network step.</small>
             <label className="setting-label" htmlFor="specors-voice-select">Fallback system voice</label>
             <select id="specors-voice-select" value={selectedVoiceURI} onChange={(event) => setSelectedVoiceURI(event.target.value)}>
               <option value="">Automatic · prefer local British English</option>
@@ -722,6 +753,7 @@ export default function App() {
             <input id="specors-voice-rate" type="range" min="0.75" max="1.2" step="0.05" value={voiceRate} onChange={(event) => setVoiceRate(Number(event.target.value))} />
             <label className="voice-range-label" htmlFor="specors-voice-pitch"><span>Voice pitch</span><output>{voicePitch.toFixed(2)}</output></label>
             <input id="specors-voice-pitch" type="range" min="0.7" max="1.2" step="0.05" value={voicePitch} onChange={(event) => setVoicePitch(Number(event.target.value))} />
+            <small className="semantic-note">Pitch control applies to the fallback system voice. Kokoro George uses the voice characteristics learned by its model.</small>
             <label className="voice-range-label" htmlFor="specors-voice-volume"><span>Voice volume</span><output>{Math.round(voiceVolume * 100)}%</output></label>
             <input id="specors-voice-volume" type="range" min="0" max="1" step="0.05" value={voiceVolume} onChange={(event) => setVoiceVolume(Number(event.target.value))} />
             <button className="model-download-button voice-test-button" onClick={() => speakStatus("Hello. I'm Specors. I'll help turn your ideas into precise instructions, while keeping you in control.")} disabled={!availableVoices.some((voice) => voice.localService)}>Test voice</button>
