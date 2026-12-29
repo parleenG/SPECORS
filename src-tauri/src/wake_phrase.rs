@@ -394,7 +394,9 @@ mod tests {
 
     #[test]
     fn custom_wake_phrase_is_tokenized_from_the_installed_model() {
-        let _guard = KWS_TEST_LOCK.lock().expect("KWS test lock should be available");
+        let _guard = KWS_TEST_LOCK
+            .lock()
+            .expect("KWS test lock should be available");
         let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else {
             return;
         };
@@ -453,6 +455,4 @@ mod tests {
             .expect("sherpa-onnx should accept the model-derived HEY SPEC keyword");
         let _stream = spotter.create_stream();
     }
-
-
 }
