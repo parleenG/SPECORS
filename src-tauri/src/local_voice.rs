@@ -59,7 +59,7 @@ fn safe_archive_file_path(path: &Path) -> Option<&str> {
     if components.len() != 2 { return None; }
     match (&components[0], &components[1]) {
         (Component::Normal(root), Component::Normal(file))
-            if root == "kokoro-en-v0_19" => file.to_str(),
+            if *root == "kokoro-en-v0_19" => file.to_str(),
         _ => None,
     }
 }
