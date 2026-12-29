@@ -765,7 +765,7 @@ export default function App() {
             <small className="semantic-note">Pitch control applies to the fallback system voice. Kokoro George uses the voice characteristics learned by its model.</small>
             <label className="voice-range-label" htmlFor="specors-voice-volume"><span>Voice volume</span><output>{Math.round(voiceVolume * 100)}%</output></label>
             <input id="specors-voice-volume" type="range" min="0" max="1" step="0.05" value={voiceVolume} onChange={(event) => setVoiceVolume(Number(event.target.value))} />
-            <button className="model-download-button voice-test-button" onClick={() => speakCue({ type: "preview" })} disabled={!voiceEngine.installed && !availableVoices.some((voice) => voice.localService)}>Test voice</button>
+            <button className="model-download-button voice-test-button" onClick={() => speakCue({ type: "preview" })} disabled={!voiceFeedbackEnabled || (!voiceEngine.installed && !availableVoices.some((voice) => voice.localService))}>Test voice</button>
           </div>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
           <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; pauses never end the session.</small></span><span className="setting-state">ACTIVE</span></div>
