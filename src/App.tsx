@@ -95,6 +95,7 @@ export default function App() {
   const preparedPromptRef = useRef<PreparedPrompt | null>(null);
   const captureRef = useRef<MicrophoneCapture | null>(null);
   const wakeCaptureRef = useRef<WakePhraseCapture | null>(null);
+  const wakeStartInFlightRef = useRef(false);
   const wakePhraseEnabledRef = useRef(wakePhraseEnabled);
   const sessionGenerationRef = useRef(0);
   const transcriptionChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -366,7 +367,8 @@ export default function App() {
   }
 
   async function startWakePhraseStandby() {
-    if (!isTauri() || !wakePhraseEnabledRef.current || wakeCaptureRef.current) return;
+    if (!isTauri() || !wakePhraseEnabledRef.current || wakeCaptureRef.current || wakeStartInFlightRef.current) return;
+    wakeStartInFlightRef.current = true;
     stopVoicePlayback();
     if (voiceStateRef.current !== "idle" || captureRef.current) return;
     if (!wakePhraseModel.installed) {
@@ -378,6 +380,12 @@ export default function App() {
     setWakePhraseStatus("starting");
     try {
       await invoke("start_wake_phrase_spotter");
+      // The preference or voice session may have changed while native model
+      // initialization was in flight. Never open the standby microphone late.
+      if (!wakePhraseEnabledRef.current || voiceStateRef.current !== "idle" || captureRef.current) {
+        await invoke("stop_wake_phrase_spotter").catch(() => undefined);
+        return;
+      }
       const capture = new WakePhraseCapture({
         onWakePhrase: () => {
           if (wakeCaptureRef.current === capture) wakeCaptureRef.current = null;
@@ -413,6 +421,8 @@ export default function App() {
       localStorage.setItem("specors-wake-phrase-enabled", "off");
       setWakePhraseStatus("error");
       setNotice(error instanceof Error ? error.message : "Microphone access or local wake detection could not start.");
+    } finally {
+      wakeStartInFlightRef.current = false;
     }
   }
 
