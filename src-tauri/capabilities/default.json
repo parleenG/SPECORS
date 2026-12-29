@@ -8,6 +8,8 @@
   "permissions": [
     "core:default",
     "clipboard-manager:allow-write-text",
-    "llama-crab:default"
+    "llama-crab:allow-load-model",
+    "llama-crab:allow-list-models",
+    "llama-crab:allow-create-chat-completion"
   ]
 }
