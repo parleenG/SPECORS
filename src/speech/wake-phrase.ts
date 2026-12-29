@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import wakePhraseWorkletUrl from "./wake-phrase-worklet.js?url";
-import { resampleFloat32To16k } from "./resample-float";
+import { StreamingFloat32Resampler } from "./resample-float";
 
 const KWS_FRAME_SAMPLES = 4_096;
 const MAX_PENDING_FRAMES = 8;
@@ -27,6 +27,7 @@ export class WakePhraseCapture {
   private pendingFrames: Float32Array[] = [];
   private sampleBuffer = new Float32Array(KWS_FRAME_SAMPLES);
   private sampleOffset = 0;
+  private resampler: StreamingFloat32Resampler | null = null;
   private options: WakePhraseCaptureOptions;
 
   constructor(options: WakePhraseCaptureOptions) {
@@ -61,6 +62,7 @@ export class WakePhraseCapture {
 
       const context = new AudioContext({ latencyHint: "interactive" });
       this.context = context;
+      this.resampler = new StreamingFloat32Resampler(context.sampleRate);
       await context.audioWorklet.addModule(wakePhraseWorkletUrl);
       if (this.disposed) throw new Error("Wake phrase capture was cancelled.");
       await context.resume();
@@ -84,7 +86,7 @@ export class WakePhraseCapture {
       };
       this.processor.port.onmessage = (event: MessageEvent<Float32Array>) => {
         if (!(event.data instanceof Float32Array) || this.disposed) return;
-        this.processAudioBlock(event.data, context.sampleRate);
+        this.processAudioBlock(event.data);
       };
 
       for (const track of stream.getAudioTracks()) {
@@ -106,11 +108,12 @@ export class WakePhraseCapture {
     }
   }
 
-  private processAudioBlock(input: Float32Array, sourceRate: number): void {
+  private processAudioBlock(input: Float32Array): void {
     if (this.disposed) return;
     let resampled: Float32Array;
     try {
-      resampled = resampleFloat32To16k(input, sourceRate);
+      if (!this.resampler) throw new Error("The local audio resampler is not initialized.");
+      resampled = this.resampler.process(input);
     } catch (error) {
       this.options.onError(error instanceof Error ? error : new Error("Could not resample wake phrase audio."));
       void this.dispose();
@@ -168,6 +171,7 @@ export class WakePhraseCapture {
     this.pendingFrames = [];
     this.sampleBuffer = new Float32Array(0);
     this.sampleOffset = 0;
+    this.resampler = null;
 
     if (this.processor) {
       this.processor.onprocessorerror = null;
