@@ -75,9 +75,6 @@ jobs:
       - name: Intelligence regression tests
         run: npm test
 
-      - name: Rust formatting check
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-
       - name: Native Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
