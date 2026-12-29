@@ -499,6 +499,7 @@ pub fn run() {
             transcribe_spooled_audio,
             local_semantic_model_chat,
             local_voice::voice_engine_status,
+            local_voice::install_local_voice_model,
             local_voice::synthesize_local_voice,
             activate_from_wake_phrase,
             wake_phrase::wake_phrase_model_status,
