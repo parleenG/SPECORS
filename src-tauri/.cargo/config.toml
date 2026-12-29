@@ -1,0 +1,2 @@
+# Keep native CMake configuration platform-specific. The Windows CI job supplies
+# its MSVC toolchain explicitly; applying it globally breaks Unix builds.

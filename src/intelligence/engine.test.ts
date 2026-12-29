@@ -1,3 +1,4 @@
+
 import { describe, expect, it } from "vitest";
 import { analyzeIntent, preparePrompt, validateFidelity } from "./engine";
 
@@ -16,9 +17,10 @@ describe("analyzeIntent", () => {
     expect(result.original).toBe("Add keyboard shortcuts. Add keyboard shortcuts.");
   });
 
-  it("flags an underspecified goal instead of inventing details", () => {
+  it("flags an underspecified goal without asking a duplicate pronoun question", () => {
     const result = analyzeIntent("Make it better.");
-    expect(result.clarifications.some((item) => item.reason === "underspecified-goal")).toBe(true);
+    expect(result.clarifications).toHaveLength(1);
+    expect(result.clarifications[0].reason).toBe("underspecified-goal");
   });
 
   it("flags contradictory implementation choices", () => {
@@ -32,6 +34,16 @@ describe("analyzeIntent", () => {
     expect(result.isActionable).toBe(false);
   });
   
+  it("splits lowercase dictated sentences without merging separate requirements", () => {
+    const result = analyzeIntent("Create a dashboard. keep the current navigation. do not add login.");
+    expect(result.requirements.map((item) => item.text)).toEqual([
+      "Create a dashboard.",
+      "keep the current navigation.",
+      "do not add login."
+    ]);
+    expect(result.requirements.map((item) => item.kind)).toEqual(["goal", "constraint", "exclusion"]);
+  });
+
   it("asks for the target when a long request starts with an unresolved pronoun", () => {
     const result = analyzeIntent("Update it to use React.");
     expect(result.clarifications.some((item) => item.reason === "ambiguous-reference")).toBe(true);
@@ -82,5 +94,38 @@ describe("validateFidelity", () => {
     }]);
     expect(result.passed).toBe(false);
     expect(result.unsupportedAdditions).toContain("Create a settings page with analytics.");
+  });
+
+  it("rejects omitted source requirements", () => {
+    const analysis = analyzeIntent("Create a settings page. Keep the current navigation.");
+    const result = validateFidelity(analysis, [{
+      heading: "Goal",
+      requirementIds: ["R1"],
+      lines: ["Create a settings page."]
+    }]);
+    expect(result.passed).toBe(false);
+    expect(result.missingRequirementIds).toEqual(["R2"]);
+  });
+
+  it("rejects duplicated and unknown source identifiers", () => {
+    const analysis = analyzeIntent("Create a settings page.");
+    const result = validateFidelity(analysis, [
+      { heading: "Goal", requirementIds: ["R1"], lines: ["Create a settings page."] },
+      { heading: "Other", requirementIds: ["R1", "R9"], lines: ["Create a settings page.", "Invented request."] }
+    ]);
+    expect(result.passed).toBe(false);
+    expect(result.duplicateRequirementIds).toEqual(["R1"]);
+    expect(result.unknownRequirementIds).toEqual(["R9"]);
+  });
+
+  it("rejects extra output lines that have no source requirement", () => {
+    const analysis = analyzeIntent("Create a settings page.");
+    const result = validateFidelity(analysis, [{
+      heading: "Goal",
+      requirementIds: ["R1"],
+      lines: ["Create a settings page.", "Add analytics."]
+    }]);
+    expect(result.passed).toBe(false);
+    expect(result.unsupportedAdditions).toContain("Add analytics.");
   });
 });

@@ -29,10 +29,11 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 - React + TypeScript
 - Vite
 - Rust
-- Tauri global-shortcut and clipboard-manager plugins
+- Tauri global-shortcut, clipboard-manager, and positioner plugins
+- Enigo native text input for Windows, macOS, and Linux/X11; Linux Wayland input remains experimental and is not enabled as a universal capability
 - whisper.cpp through whisper-rs for optional offline speech transcription
 
-See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries.
+See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries. For local semantic refinement setup and trust boundaries, see LOCAL_SEMANTIC_ENGINE.md. The synthetic adversarial verifier policy corpus is documented in SEMANTIC_EVALUATION.md; it intentionally exposes that a compromised verifier can falsely approve an unsafe rewrite.
 
 ## Run the desktop prototype
 
@@ -61,24 +62,29 @@ npm test
 - First-launch welcome and preferred-editor setup.
 - Typed request analysis and structured prompt review.
 - Local, deterministic intent extraction with conservative ambiguity checks.
-- Explicit clipboard fallback; SPECORS does not submit prompts for the user.
-- Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model and when to activate the microphone. The model download is SHA-256 verified; recordings are processed locally and are not uploaded. Longer recordings are split into 30-second transcription segments; there is no fixed 45-second session timer. Audio remains in local memory until the user finishes the recording, so practical session length is still limited by available memory.
+- Optional two-pass semantic refinement through a user-configured local OpenAI-compatible model server. The engineering model produces requirement-linked wording; a separately configured verifier model must approve semantic equivalence before any paraphrase is accepted. The endpoint is restricted to loopback HTTP. Any model error, malformed response, missing provenance, verifier uncertainty, or rejected change falls back to deterministic source wording.
+- User-approved native text insertion into the previously focused external window, with a fresh application/process/window identity check immediately before typing. The user must select the prompt composer before activation; composer-level accessibility detection is not yet implemented. If the target is missing, changed, or native input is unavailable, SPECORS fails closed and offers the approved clipboard fallback. SPECORS never submits prompts for the user.
+- Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model; once installed and microphone permission is granted, the global activation shortcut starts capture automatically. The model download is SHA-256 verified; audio is processed locally and is not uploaded. Longer recordings are split into 30-second transcription segments, queued sequentially, and temporarily spooled in the app's local cache with per-segment and total-pending size limits. There is no fixed 45-second session timer.
+- Optional dedicated offline voice output. In Preferences, the user can install the Kokoro English model (approximately 320 MB) and use the native George (`bm_george`) voice for short status, clarification, and insertion-approval messages. The model is downloaded only after explicit user action, checked against a pinned SHA-256 and byte length, and stored locally with its upstream LICENSE. Speech is synthesized on-device; an installed local system voice remains the fallback.
 
 The local speech model is deliberately small. Recognition quality varies by language, accent, microphone, and background noise; users should review the transcript before preparing a prompt.
 
 ## Not yet implemented
 
-- Model-assisted semantic rewriting and semantic redundancy removal.
+- Automatic local semantic-model installation and lifecycle management. The semantic bridge and two-pass verification pipeline are implemented, but users must currently install/start a compatible local model server and configure two model IDs in Preferences. No model is bundled or downloaded by SPECORS yet.
 - Active coding-app detection.
-- Target-agnostic active-composer detection and direct insertion using native desktop accessibility/input automation.
-- Native always-on-top floating overlay (planned); the global shortcut now opens the desktop window and automatically starts local voice capture when the speech model is ready.
+- Target-agnostic composer-level detection and automatic focus restoration. The current native handoff types only into the still-focused, identity-verified window; it does not inspect the target application's internal editor field.
+- Fully verified overlay focus behavior on Windows, macOS, and Linux; the current branch includes a dedicated compact, non-focusable floating overlay, but cross-platform runtime behavior still needs device testing.
+- Validated "Hey Spec" wake activation. The optional prototype is integrated, but its custom BPE keyword encoding, false-activation rate, and missed-detection rate remain unproven; it stays disabled by default.
+- Voice-driven barge-in while SPECORS is speaking, a bounded priority queue, and a complete conversational VoiceDirector state machine. The initial typed cue policy is implemented, but interruption currently waits for the approval question to finish before opening the microphone.
+- Packaged offline Kokoro playback and audible George identity validation on Windows, macOS, and Linux. The native engine and installer are integrated but have not passed desktop runtime acceptance tests.
 - Automatic submission to coding applications (intentionally excluded; users always press Send themselves).
 
-The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the app window. It starts microphone capture automatically when the local speech model and microphone permission are ready. It does not yet provide wake-word activation.
+The global activation shortcut (Ctrl/Cmd + Shift + Space) opens the compact, non-focusable floating overlay and starts microphone capture automatically when the local speech model and microphone permission are ready. An optional local "Hey Spec" wake-phrase prototype is also present and remains off by default; custom phrase detection and acoustic performance have not yet passed validation.
 
 ## Project status
 
-**Phase 2 — Intelligence: in progress.** Typed intent analysis and the first local speech-to-text slice are under development and require cross-platform CI validation. Phase 3 will add curated application detection and user-approved insertion.
+**Desktop handoff and voice foundation: in progress.** The branch includes a compact overlay, local voice capture, spoken approval, and a first native insertion path. Cross-platform CI and real desktop runtime validation remain mandatory; composer-level detection and semantic model provisioning remain unfinished. Semantic refinement is optional and must pass a separate configured local verifier before its output is used.
 
 ## Scope boundary
 
@@ -92,6 +98,6 @@ No open-source license has been selected. Until one is added, standard copyright
 See [SPECORS_PRODUCT_SPEC.md](./SPECORS_PRODUCT_SPEC.md) for the complete product contract, engineering workstreams, and acceptance criteria.
 
 
-The desktop activation shortcut now starts microphone capture automatically when the offline speech model is installed. A local 1.2-second low-energy pause detector triggers transcription and a spoken approval question. A second short capture transcribes the user's yes/no response; declining resumes listening. The current approval path copies the prompt because native insertion is not yet implemented.
+The desktop activation shortcut starts microphone capture automatically when the offline speech model is installed and microphone permission is granted. A local 1.2-second low-energy pause detector triggers transcription and a spoken approval question. A second short capture transcribes the user's yes/no response; declining resumes listening. Explicit approval allows native text insertion only when the captured external application/process/window identity still matches. The user must have the prompt composer selected before activation; composer-level focus is not verified.
 
-SPECORS can now provide optional spoken status feedback using an installed local system voice through the desktop webview speech engine. It does not download or call a cloud TTS provider. Voice feedback can be disabled in Preferences; availability depends on installed operating-system voices.
+SPECORS now includes a native offline Kokoro voice path (George, `bm_george`) for spoken status and insertion-approval feedback once the user installs its model from Preferences. Audio is generated locally; the system voice is retained as a fallback. Speech can be disabled in Preferences, and session dismissal, microphone startup, and silent mode cancel current or pending playback. Native barge-in and packaged cross-platform runtime validation remain release gates. See [SPECORS_VOICE_ENGINE.md](./SPECORS_VOICE_ENGINE.md) for the architecture, model provenance, and acceptance criteria.

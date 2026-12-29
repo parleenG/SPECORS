@@ -29,10 +29,13 @@ impl TargetSnapshot {
 
         match (&self.window_id, &current.window_id) {
             (Some(expected), Some(actual)) => expected == actual,
+            // If the OS cannot provide a stable window handle, require a
+            // non-empty exact title match in addition to app + process identity.
+            // Missing title data is not evidence that the original target is safe.
             _ => {
-                self.title.is_empty()
-                    || current.title.is_empty()
-                    || self.title == current.title
+                !self.title.trim().is_empty()
+                    && !current.title.trim().is_empty()
+                    && self.title == current.title
             }
         }
     }
@@ -117,6 +120,17 @@ mod tests {
         assert!(expected.matches(&same));
         assert!(!expected.matches(&different_process));
         assert!(!expected.matches(&different_app));
+    }
+
+    #[test]
+    fn missing_window_identity_requires_non_empty_exact_title() {
+        let expected = snapshot(None, "cursor", "project", Some(10));
+        let missing_title = snapshot(None, "cursor", "", Some(10));
+        let different_title = snapshot(None, "cursor", "another window", Some(10));
+
+        assert!(!expected.matches(&missing_title));
+        assert!(!missing_title.matches(&expected));
+        assert!(!expected.matches(&different_title));
     }
 
     #[test]

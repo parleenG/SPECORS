@@ -22,10 +22,41 @@
         "resizable": true,
         "decorations": false,
         "visible": true
+      },
+      {
+        "label": "overlay",
+        "title": "SPECORS Voice",
+        "url": "overlay.html",
+        "width": 440,
+        "height": 104,
+        "minWidth": 440,
+        "maxWidth": 440,
+        "minHeight": 104,
+        "maxHeight": 104,
+        "center": true,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "closable": false,
+        "decorations": false,
+        "transparent": true,
+        "backgroundColor": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "shadow": false,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "focusable": false,
+        "visible": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' asset: http://asset.localhost"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' asset: http://asset.localhost; media-src 'self' data: blob:"
     }
   },
   "bundle": {

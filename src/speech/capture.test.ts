@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { encodePcm16Base64, PauseDetector, resampleTo16k, splitPcm16IntoBase64Segments } from "./capture";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { encodePcm16Base64, MicrophoneCapture, PauseDetector, resampleTo16k, splitPcm16IntoBase64Segments } from "./capture";
 
 describe("local speech audio preparation", () => {
   it("resamples one second of 48 kHz audio to 16 kHz", () => {
@@ -59,11 +59,54 @@ describe("pause confirmation detector", () => {
     expect(detector.process(silence)).toBe(false);
   });
 
+  it("ignores a brief loud transient before sustained speech", () => {
+    const detector = new PauseDetector(16_000, 0.01, 1_000);
+    expect(detector.process(new Float32Array(512).fill(0.8))).toBe(false);
+    expect(detector.process(new Float32Array(16_000))).toBe(false);
+  });
+
+  it("uses a lower release threshold to avoid splitting quieter speech", () => {
+    const detector = new PauseDetector(16_000, 0.01, 1_000);
+    expect(detector.process(new Float32Array(4_000).fill(0.1))).toBe(false);
+    expect(detector.process(new Float32Array(4_000).fill(0.008))).toBe(false);
+    expect(detector.process(new Float32Array(16_000))).toBe(true);
+  });
+
   it("resets the pause when the user resumes speaking", () => {
     const detector = new PauseDetector(16_000, 0.01, 1_000);
     detector.process(new Float32Array(4_000).fill(0.1));
     expect(detector.process(new Float32Array(8_000))).toBe(false);
     expect(detector.process(new Float32Array(4_000).fill(0.1))).toBe(false);
     expect(detector.process(new Float32Array(16_000))).toBe(true);
+  });
+});
+
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("MicrophoneCapture startup lifecycle", () => {
+  it("stops a late microphone stream when the session is cancelled during permission", async () => {
+    let resolveStream!: (stream: MediaStream) => void;
+    const stopTrack = vi.fn();
+    const getUserMedia = vi.fn(
+      () => new Promise<MediaStream>((resolve) => { resolveStream = resolve; })
+    );
+
+    vi.stubGlobal("navigator", {
+      mediaDevices: { getUserMedia }
+    });
+
+    const capture = new MicrophoneCapture();
+    const starting = capture.start();
+
+    capture.dispose();
+    resolveStream({
+      getTracks: () => [{ stop: stopTrack }]
+    } as unknown as MediaStream);
+
+    await expect(starting).rejects.toThrow("Microphone capture was cancelled.");
+    expect(stopTrack).toHaveBeenCalledOnce();
   });
 });

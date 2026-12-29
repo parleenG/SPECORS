@@ -1,16 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
+import { applySemanticSections, refineWithIndependentLocalVerifier, type LocalSemanticConfig } from "./intelligence/local-semantic";
 import { MicrophoneCapture } from "./speech/capture";
 import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
+import { WakePhraseCapture } from "./speech/wake-phrase";
+import { canStartWakePhraseStandby } from "./speech/wake-phrase-lifecycle";
+import { VoiceDirector, type VoiceCue } from "./voice/voice-director";
 
 type Screen = "welcome" | "setup" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
 type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
 type SpeechModelStatus = { installed: boolean; sizeBytes: number | null };
+type WakePhraseModelStatus = { installed: boolean; modelDirectory: string };
+type VoiceEngineStatus = { installed: boolean; voiceId: string; speakerId: number; sampleRate: number; modelDirectory: string };
+type SynthesizedSpeech = { audioBase64: string; mimeType: string; sampleRate: number; durationMs: number; voiceId: string };
+type VoiceModelProgress = { phase: string; percent: number; message: string };
 type TargetSnapshot = { windowId: string | null; title: string; appId: string; appName: string | null; processId: number | null };
 
 const destinations: { name: Destination; detail: string; mark: string }[] = [
@@ -60,18 +68,71 @@ export default function App() {
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
   const [showSettings, setShowSettings] = useState(false);
   const [voiceFeedbackEnabled, setVoiceFeedbackEnabled] = useState(() => localStorage.getItem("specors-voice-feedback") !== "off");
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState(() => localStorage.getItem("specors-voice-uri") || "");
+  const [voiceRate, setVoiceRate] = useState(() => Number(localStorage.getItem("specors-voice-rate") || "0.96"));
+  const [voicePitch, setVoicePitch] = useState(() => Number(localStorage.getItem("specors-voice-pitch") || "0.92"));
+  const [voiceVolume, setVoiceVolume] = useState(() => Number(localStorage.getItem("specors-voice-volume") || "0.85"));
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
+  const [voiceEngine, setVoiceEngine] = useState<VoiceEngineStatus>({ installed: false, voiceId: "bm_george", speakerId: 9, sampleRate: 24000, modelDirectory: "models/kokoro-en-v0_19" });
+  const [voiceInstallProgress, setVoiceInstallProgress] = useState<VoiceModelProgress | null>(null);
+  const [isInstallingVoiceModel, setIsInstallingVoiceModel] = useState(false);
+  const nativeVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const nativeVoiceRequestRef = useRef(0);
+  const speechFinishRef = useRef<(() => void) | null>(null);
+  const voiceDirectorRef = useRef(new VoiceDirector());
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
+  const [wakePhraseEnabled, setWakePhraseEnabled] = useState(() => localStorage.getItem("specors-wake-phrase-enabled") === "on");
+  const [wakePhraseModel, setWakePhraseModel] = useState<WakePhraseModelStatus>({ installed: false, modelDirectory: "" });
+  const [wakePhraseStatus, setWakePhraseStatus] = useState<"off" | "armed" | "starting" | "error">("off");
+  const [isDownloadingWakeModel, setIsDownloadingWakeModel] = useState(false);
+  const [semanticEnabled, setSemanticEnabled] = useState(() => localStorage.getItem("specors-semantic-enabled") === "on");
+  const [semanticUrl, setSemanticUrl] = useState(() => localStorage.getItem("specors-local-model-url") || "http://127.0.0.1:1234");
+  const [engineerModel, setEngineerModel] = useState(() => localStorage.getItem("specors-engineer-model") || "");
+  const [verifierModel, setVerifierModel] = useState(() => localStorage.getItem("specors-verifier-model") || "");
   const [activeTarget, setActiveTarget] = useState<TargetSnapshot | null>(null);
+  const activeTargetRef = useRef<TargetSnapshot | null>(null);
+  const preparedPromptRef = useRef<PreparedPrompt | null>(null);
   const captureRef = useRef<MicrophoneCapture | null>(null);
+  const wakeCaptureRef = useRef<WakePhraseCapture | null>(null);
+  const wakeStartInFlightRef = useRef(false);
+  const wakeStartGenerationRef = useRef(0);
+  const wakePhraseEnabledRef = useRef(wakePhraseEnabled);
+  const sessionGenerationRef = useRef(0);
+  const transcriptionChainRef = useRef<Promise<void>>(Promise.resolve());
   const speechModelRef = useRef(speechModel);
   const voiceStateRef = useRef(voiceState);
   const captureModeRef = useRef<"request" | "approval">("request");
 
   useEffect(() => { speechModelRef.current = speechModel; }, [speechModel]);
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const refreshVoices = () => setAvailableVoices(window.speechSynthesis.getVoices());
+    refreshVoices();
+    window.speechSynthesis.addEventListener("voiceschanged", refreshVoices);
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", refreshVoices);
+  }, []);
+  useEffect(() => { localStorage.setItem("specors-voice-uri", selectedVoiceURI); }, [selectedVoiceURI]);
+  useEffect(() => { localStorage.setItem("specors-voice-rate", String(voiceRate)); }, [voiceRate]);
+  useEffect(() => { localStorage.setItem("specors-voice-pitch", String(voicePitch)); }, [voicePitch]);
+  useEffect(() => { localStorage.setItem("specors-voice-volume", String(voiceVolume)); }, [voiceVolume]);
+  useEffect(() => { wakePhraseEnabledRef.current = wakePhraseEnabled; }, [wakePhraseEnabled]);
   useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
   useEffect(() => { draftRef.current = draft; }, [draft]);
+  useEffect(() => { activeTargetRef.current = activeTarget; }, [activeTarget]);
+  useEffect(() => { preparedPromptRef.current = preparedPrompt; }, [preparedPrompt]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void emitTo("overlay", "specors-overlay-state", {
+      voiceState,
+      notice,
+      targetName: activeTarget?.appName || activeTarget?.appId || null
+    }).catch(() => {
+      // The overlay can be unavailable during startup or after dismissal.
+    });
+  }, [voiceState, notice, activeTarget, destination]);
 
   useEffect(() => { localStorage.setItem("specors-destination", destination); }, [destination]);
 
@@ -80,28 +141,69 @@ export default function App() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let unlistenActivate: (() => void) | undefined;
+    let unlistenDismiss: (() => void) | undefined;
+    let unlistenVoiceModel: (() => void) | undefined;
 
+    void listen<VoiceModelProgress>("voice-model-install-progress", (event) => { if (!disposed) setVoiceInstallProgress(event.payload); })
+      .then((stop) => { if (disposed) stop(); else unlistenVoiceModel = stop; })
+      .catch(() => { if (!disposed) setNotice("Dedicated voice installation progress is unavailable."); });
     void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
       .then((stop) => { if (disposed) stop(); else unlisten = stop; })
       .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
     void listen<TargetSnapshot | null>("specors-activate", (event) => {
       if (!disposed) {
+        voiceDirectorRef.current.reset();
+        const sessionGeneration = ++sessionGenerationRef.current;
+        activeTargetRef.current = event.payload;
         setActiveTarget(event.payload);
         setScreen("home");
-        window.setTimeout(() => { void startCapture(); }, 120);
+        void stopWakePhraseStandby().finally(() => {
+          window.setTimeout(() => {
+            if (sessionGenerationRef.current === sessionGeneration) void startCapture();
+          }, 120);
+        });
       }
     }).then((stop) => { if (disposed) stop(); else unlistenActivate = stop; })
       .catch(() => { if (!disposed) setNotice("Desktop activation events are unavailable."); });
+    void listen("specors-dismiss", () => {
+      if (disposed) return;
+      sessionGenerationRef.current += 1;
+      captureRef.current?.dispose();
+      captureRef.current = null;
+      voiceDirectorRef.current.cancelPending();
+      stopVoicePlayback();
+      captureModeRef.current = "request";
+      voiceStateRef.current = "idle";
+      setVoiceState("idle");
+      setNotice("Session dismissed. Your draft is preserved.");
+      if (wakePhraseEnabledRef.current) window.setTimeout(() => void startWakePhraseStandby(), 500);
+    }).then((stop) => { if (disposed) stop(); else unlistenDismiss = stop; })
+      .catch(() => { if (!disposed) setNotice("Session dismissal event is unavailable."); });
+    void invoke<VoiceEngineStatus>("voice_engine_status")
+      .then((status) => { if (!disposed) setVoiceEngine(status); })
+      .catch(() => { if (!disposed) setNotice("Dedicated local voice status is unavailable."); });
     void invoke<SpeechModelStatus>("speech_model_status")
       .then((status) => { if (!disposed) setSpeechModel(status); })
       .catch(() => { if (!disposed) setNotice("Offline voice model status is unavailable."); });
+    void invoke<WakePhraseModelStatus>("wake_phrase_model_status")
+      .then((status) => {
+        if (disposed) return;
+        setWakePhraseModel(status);
+        if (status.installed && wakePhraseEnabledRef.current) {
+          window.setTimeout(() => { if (!disposed) void startWakePhraseStandby(); }, 600);
+        }
+      })
+      .catch(() => { if (!disposed) setWakePhraseStatus("error"); });
 
     return () => {
       disposed = true;
       unlisten?.();
       unlistenActivate?.();
+      unlistenDismiss?.();
+      unlistenVoiceModel?.();
       captureRef.current?.dispose();
       captureRef.current = null;
+      void stopWakePhraseStandby();
     };
   }, []);
 
@@ -113,24 +215,109 @@ export default function App() {
     review: "Transcript ready · review before preparing",
   }[voiceState]), [voiceState]);
 
-  function speakStatus(message: string) {
-    if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const voices = window.speechSynthesis.getVoices();
-    const localVoice = voices.find((voice) => voice.localService && voice.lang.toLowerCase().startsWith(navigator.language.toLowerCase().split("-")[0]))
-      ?? voices.find((voice) => voice.localService);
-    if (!localVoice) return;
-    const utterance = new SpeechSynthesisUtterance(message);
-    utterance.voice = localVoice;
-    utterance.rate = 0.96;
-    utterance.pitch = 0.92;
-    utterance.volume = 0.85;
-    window.speechSynthesis.speak(utterance);
+  function stopVoicePlayback() {
+    nativeVoiceRequestRef.current += 1;
+    window.speechSynthesis?.cancel();
+    nativeVoiceAudioRef.current?.pause();
+    nativeVoiceAudioRef.current = null;
+    const finish = speechFinishRef.current;
+    speechFinishRef.current = null;
+    finish?.();
+  }
+
+  function speakCue(cue: VoiceCue): Promise<void> {
+    return voiceDirectorRef.current.enqueue(cue, (message) => speakStatus(message));
+  }
+
+  function speakStatus(message: string): Promise<void> {
+    if (!voiceFeedbackEnabled || typeof window === "undefined") return Promise.resolve();
+    stopVoicePlayback();
+    const requestId = nativeVoiceRequestRef.current;
+
+    return (async () => {
+      if (isTauri() && voiceEngine.installed) {
+        try {
+          const speech = await invoke<SynthesizedSpeech>("synthesize_local_voice", {
+            text: message, speed: voiceRate, speakerId: voiceEngine.speakerId
+          });
+          if (requestId !== nativeVoiceRequestRef.current || !voiceFeedbackEnabled) return;
+          const audio = new Audio("data:" + speech.mimeType + ";base64," + speech.audioBase64);
+          audio.volume = voiceVolume;
+          nativeVoiceAudioRef.current = audio;
+          await new Promise<void>((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              if (speechFinishRef.current === finish) speechFinishRef.current = null;
+              if (nativeVoiceAudioRef.current === audio) nativeVoiceAudioRef.current = null;
+              resolve();
+            };
+            speechFinishRef.current = finish;
+            audio.onended = finish;
+            audio.onerror = finish;
+            void audio.play().catch(finish);
+          });
+          return;
+        } catch (error) {
+          setNotice(typeof error === "string" ? error : "Dedicated voice playback failed; using the installed local system voice.");
+        }
+      }
+      if (requestId !== nativeVoiceRequestRef.current || !voiceFeedbackEnabled) return;
+      if (!("speechSynthesis" in window)) return;
+      const localVoices = window.speechSynthesis.getVoices().filter((voice) => voice.localService);
+      const selectedVoice = localVoices.find((voice) => voice.voiceURI === selectedVoiceURI);
+      const britishVoice = localVoices.find((voice) => voice.lang.toLowerCase() === "en-gb" && /george|daniel|ryan|oliver|male/i.test(voice.name))
+        ?? localVoices.find((voice) => voice.lang.toLowerCase() === "en-gb");
+      const localVoice = selectedVoice ?? britishVoice
+        ?? localVoices.find((voice) => voice.lang.toLowerCase().startsWith(navigator.language.toLowerCase().split("-")[0]))
+        ?? localVoices[0];
+      if (!localVoice) return;
+      const utterance = new SpeechSynthesisUtterance(message);
+      utterance.voice = localVoice;
+      utterance.rate = voiceRate;
+      utterance.pitch = voicePitch;
+      utterance.volume = voiceVolume;
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (speechFinishRef.current === finish) speechFinishRef.current = null;
+          resolve();
+        };
+        speechFinishRef.current = finish;
+        utterance.onend = finish;
+        utterance.onerror = finish;
+        window.speechSynthesis.speak(utterance);
+      });
+    })();
   }
 
   function finishSetup() {
     localStorage.setItem("specors-onboarded", "yes");
     setScreen("home");
+  }
+
+  async function installDedicatedVoiceModel() {
+    if (isInstallingVoiceModel || !isTauri()) {
+      if (!isTauri()) setNotice("Dedicated voice installation is available in the desktop app.");
+      return;
+    }
+    setIsInstallingVoiceModel(true);
+    setVoiceInstallProgress({ phase: "download", percent: 0, message: "Preparing the official Kokoro model download…" });
+    setNotice("Installing the dedicated SPECORS voice. The one-time download is approximately 320 MB.");
+    try {
+      const status = await invoke<VoiceEngineStatus>("install_local_voice_model");
+      setVoiceEngine(status);
+      setVoiceInstallProgress({ phase: "complete", percent: 100, message: "George is installed and ready for local speech." });
+      setNotice("Dedicated SPECORS voice installed. Speech generation will now run locally.");
+    } catch (error) {
+      setVoiceInstallProgress(null);
+      setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "Dedicated voice installation failed. No incomplete model was activated.");
+    } finally {
+      setIsInstallingVoiceModel(false);
+    }
   }
 
   async function downloadVoiceModel() {
@@ -156,27 +343,166 @@ export default function App() {
     }
   }
 
+
+  async function downloadWakePhraseModel() {
+    if (isDownloadingWakeModel || !isTauri()) return;
+    setIsDownloadingWakeModel(true);
+    setNotice("Downloading the English wake phrase model. It is installed locally and verified before use.");
+    try {
+      await invoke("download_wake_phrase_model");
+      const status = await invoke<WakePhraseModelStatus>("wake_phrase_model_status");
+      setWakePhraseModel(status);
+      setNotice("English wake phrase model installed. Enable standby listening when you are ready.");
+    } catch (error) {
+      setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "The wake phrase model could not be installed.");
+    } finally {
+      setIsDownloadingWakeModel(false);
+    }
+  }
+
+  async function stopWakePhraseStandby() {
+    // Invalidate any startup currently waiting on native model or microphone
+    // initialization so expected cancellation is not treated as a device error.
+    wakeStartGenerationRef.current += 1;
+    const capture = wakeCaptureRef.current;
+    wakeCaptureRef.current = null;
+    if (capture) await capture.dispose();
+    else if (isTauri()) await invoke("stop_wake_phrase_spotter").catch(() => undefined);
+    setWakePhraseStatus("off");
+  }
+
+  async function startWakePhraseStandby() {
+    if (!canStartWakePhraseStandby({
+      isDesktop: isTauri(),
+      enabled: wakePhraseEnabledRef.current,
+      hasCapture: Boolean(wakeCaptureRef.current),
+      startInFlight: wakeStartInFlightRef.current,
+      voiceIdle: voiceStateRef.current === "idle",
+      hasVoiceCapture: Boolean(captureRef.current),
+    })) return;
+    // Keep every early-return condition above the in-flight lock so retries
+    // remain possible after a session ends or the model becomes available.
+    if (!wakePhraseModel.installed) {
+      setWakePhraseStatus("error");
+      setNotice("Install the English wake phrase model before enabling standby listening.");
+      return;
+    }
+
+    wakeStartInFlightRef.current = true;
+    const startGeneration = ++wakeStartGenerationRef.current;
+    voiceDirectorRef.current.cancelPending();
+    stopVoicePlayback();
+    setWakePhraseStatus("starting");
+    try {
+      await invoke("start_wake_phrase_spotter");
+      // The preference or voice session may have changed while native model
+      // initialization was in flight. Never open the standby microphone late.
+      if (startGeneration !== wakeStartGenerationRef.current || !wakePhraseEnabledRef.current || voiceStateRef.current !== "idle" || captureRef.current) {
+        await invoke("stop_wake_phrase_spotter").catch(() => undefined);
+        return;
+      }
+      const capture = new WakePhraseCapture({
+        onWakePhrase: () => {
+          if (wakeCaptureRef.current === capture) wakeCaptureRef.current = null;
+          setWakePhraseStatus("off");
+          setNotice("Wake phrase detected. Opening SPECORS and starting your normal voice session.");
+          void invoke("activate_from_wake_phrase").catch((error) => {
+            setNotice(typeof error === "string" ? error : "Could not activate SPECORS from the wake phrase.");
+            if (wakePhraseEnabledRef.current) window.setTimeout(() => void startWakePhraseStandby(), 800);
+          });
+        },
+        onError: (error) => {
+          if (wakeCaptureRef.current === capture) wakeCaptureRef.current = null;
+          wakePhraseEnabledRef.current = false;
+          setWakePhraseEnabled(false);
+          localStorage.setItem("specors-wake-phrase-enabled", "off");
+          setWakePhraseStatus("error");
+          setNotice(error.message);
+        },
+      });
+      wakeCaptureRef.current = capture;
+      await capture.start();
+      if (startGeneration !== wakeStartGenerationRef.current || wakeCaptureRef.current !== capture || !wakePhraseEnabledRef.current) {
+        await capture.dispose();
+        return;
+      }
+      setWakePhraseStatus("armed");
+      setNotice("Hey Spec standby is active. Audio is processed locally and is not recorded or transcribed.");
+    } catch (error) {
+      await invoke("stop_wake_phrase_spotter").catch(() => undefined);
+      wakeCaptureRef.current = null;
+      if (startGeneration !== wakeStartGenerationRef.current) {
+        setWakePhraseStatus("off");
+        return;
+      }
+      wakePhraseEnabledRef.current = false;
+      setWakePhraseEnabled(false);
+      localStorage.setItem("specors-wake-phrase-enabled", "off");
+      setWakePhraseStatus("error");
+      setNotice(error instanceof Error ? error.message : "Microphone access or local wake detection could not start.");
+    } finally {
+      wakeStartInFlightRef.current = false;
+    }
+  }
+
+  async function setWakePhrasePreference(enabled: boolean) {
+    if (!enabled) {
+      wakePhraseEnabledRef.current = false;
+      setWakePhraseEnabled(false);
+      localStorage.setItem("specors-wake-phrase-enabled", "off");
+      await stopWakePhraseStandby();
+      setNotice("Wake phrase standby is off. The microphone has been released.");
+      return;
+    }
+    if (!wakePhraseModel.installed) {
+      setNotice("Download the English wake phrase model before enabling standby listening.");
+      return;
+    }
+    wakePhraseEnabledRef.current = true;
+    setWakePhraseEnabled(true);
+    localStorage.setItem("specors-wake-phrase-enabled", "on");
+    await startWakePhraseStandby();
+  }
+
   async function stopCapture() {
     const capture = captureRef.current;
     if (!capture) return;
+    const sessionGeneration = sessionGenerationRef.current;
     captureRef.current = null;
     setVoiceState("thinking");
     setNotice("Transcribing locally. Your recording is not uploaded.");
     try {
-      const audioChunks = await capture.stop();
-      const transcriptParts: string[] = [];
-      for (let index = 0; index < audioChunks.length; index += 1) {
-        setNotice(`Transcribing locally · segment ${index + 1} of ${audioChunks.length}`);
-        transcriptParts.push(await invoke<string>("transcribe_audio", { pcmBase64: audioChunks[index] }));
-      }
+      const transcriptParts = await capture.stop();
+      // Dismissal invalidates any transcription still in flight. Never mutate
+      // the draft, restart capture, or initiate insertion for a stale session.
+      if (sessionGenerationRef.current !== sessionGeneration) return;
       const transcript = transcriptParts.join(" ").trim();
       if (captureModeRef.current === "approval") {
         const approval = classifyApprovalResponse(transcript);
         if (approval === "approve") {
-          setVoiceState("review");
-          setNotice("Approval received. Direct app insertion is not implemented yet; using the standalone copy fallback.");
-          speakStatus("Approval received. Direct insertion is not available yet, so I will copy your prepared prompt for you.");
-          await copyRequest();
+          captureModeRef.current = "request";
+          const target = activeTargetRef.current;
+          const prompt = preparedPromptRef.current;
+          if (target && prompt && isTauri()) {
+            try {
+              await invoke("insert_approved_text", {
+                snapshot: target,
+                text: prompt.prompt,
+                approved: true,
+              });
+              setVoiceState("review");
+              setNotice("Prompt typed into the previously focused window. SPECORS did not submit it; review it and press Send yourself.");
+              speakCue({ type: "prompt-typed", destination: target.appName || target.appId });
+            } catch (error) {
+              setVoiceState("review");
+              setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "Safe insertion could not be verified. Your prompt remains here; use Copy prepared prompt if you want the fallback.");
+              speakCue({ type: "insertion-failed" });
+            }
+          } else {
+            setVoiceState("review");
+            setNotice("No external target was captured. Copying the prepared prompt as the approved standalone handoff.");
+            await copyRequest();
+          }
         } else if (approval === "decline") {
           captureModeRef.current = "request";
           const additionalSpeech = stripApprovalControlPhrase(transcript);
@@ -204,25 +530,35 @@ export default function App() {
       const combinedDraft = [draftRef.current.trim(), transcript].filter(Boolean).join(" ");
       draftRef.current = combinedDraft;
       setDraft(combinedDraft);
-      const result = preparePrompt(combinedDraft);
+      const result = await prepareRequest(combinedDraft);
+      preparedPromptRef.current = result;
       setPreparedPrompt(result);
       if (result.analysis.clarifications.length > 0 || !result.analysis.isActionable || !result.fidelity.passed) {
         setVoiceState("review");
         setNotice("I need you to review a clarification before I can ask to insert this prompt.");
-        speakStatus("I need one clarification before this prompt is ready. Please review the overlay.");
+        speakCue({ type: "clarification-needed" });
       } else {
         setVoiceState("confirming");
-        const targetName = activeTarget?.appName || activeTarget?.appId || destination;
-        setNotice(`Prompt prepared. Active target: ${targetName}. Asking permission to use the copy fallback.`);
+        const target = activeTargetRef.current;
+        const targetName = target?.appName || target?.appId || destination;
+        setNotice(`Prompt prepared. Active target: ${targetName}. Asking permission before native insertion.`);
         askForApproval();
       }
     } catch (error) {
+      // A failed flush/transcription must never leave the microphone active.
+      // stopCapture has already detached this instance from captureRef, so
+      // dispose it explicitly on every unsuccessful shutdown path.
+      capture.dispose();
+      if (sessionGenerationRef.current !== sessionGeneration) return;
       setVoiceState("idle");
-      setNotice(typeof error === "string" ? error : "Transcription failed. Your typed draft has been preserved.");
+      voiceStateRef.current = "idle";
+      setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "Transcription failed. Your typed draft has been preserved.");
     }
   }
 
   async function startCapture() {
+    voiceDirectorRef.current.cancelPending();
+    stopVoicePlayback();
     if (!isTauri()) {
       setNotice("Live voice capture is available in the installed desktop app.");
       return;
@@ -236,9 +572,28 @@ export default function App() {
     captureRef.current = capture;
     setNotice("Waiting for microphone permission…");
     try {
-      await capture.start(() => {
-        if (captureRef.current === capture) void stopCapture();
-      });
+      await capture.start(
+        () => {
+          if (captureRef.current === capture) void stopCapture();
+        },
+        async (pcmBase64, index) => {
+          setNotice(`Saving local audio · segment ${index}`);
+          const spoolId = await invoke<string>("spool_audio_segment", { pcmBase64 });
+          const transcription = transcriptionChainRef.current.then(() =>
+            invoke<string>("transcribe_spooled_audio", { spoolId })
+          );
+          transcriptionChainRef.current = transcription.then(() => undefined, () => undefined);
+          return transcription;
+        },
+        (error) => {
+          if (captureRef.current !== capture) return;
+          captureRef.current = null;
+          capture.dispose();
+          voiceStateRef.current = "idle";
+          setVoiceState("idle");
+          setNotice(error.message);
+        },
+      );
       if (captureRef.current !== capture) {
         capture.dispose();
         return;
@@ -254,34 +609,19 @@ export default function App() {
   }
 
   function askForApproval() {
-    const targetName = activeTarget?.appName || activeTarget?.appId || destination;
-    const targetDescription = activeTarget ? `the active application ${targetName}` : destination;
-    const question = `Sir, direct typing into ${targetDescription} is not available in this build yet. May I copy the prepared prompt for you? Say yes, or say not yet to continue speaking.`;
-    if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
-      captureModeRef.current = "approval";
-      voiceStateRef.current = "confirming";
-      void startCapture();
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const localVoice = window.speechSynthesis.getVoices().find((voice) => voice.localService);
-    if (!localVoice) {
-      captureModeRef.current = "approval";
-      voiceStateRef.current = "confirming";
-      setNotice("Local speech output is unavailable. Listening for your spoken approval.");
-      void startCapture();
-      return;
-    }
-    const utterance = new SpeechSynthesisUtterance(question);
-    utterance.voice = localVoice;
-    utterance.rate = 0.96;
-    utterance.pitch = 0.92;
-    utterance.onend = () => {
-      captureModeRef.current = "approval";
-      voiceStateRef.current = "confirming";
-      void startCapture();
+    const target = activeTargetRef.current;
+    const targetName = target?.appName || target?.appId || destination;
+    const cue: VoiceCue = {
+      type: "approval-requested",
+      destination: targetName,
+      targetAvailable: Boolean(target),
     };
-    window.speechSynthesis.speak(utterance);
+    captureModeRef.current = "approval";
+    voiceStateRef.current = "confirming";
+    setVoiceState("confirming");
+    void speakCue(cue).finally(() => {
+      if (voiceStateRef.current === "confirming") void startCapture();
+    });
   }
 
   function toggleCapture() {
@@ -289,29 +629,40 @@ export default function App() {
     else if (voiceState !== "thinking") void startCapture();
   }
 
-  function prepareDraft() {
+  async function prepareRequest(input: string): Promise<PreparedPrompt> {
+    const deterministic = preparePrompt(input);
+    if (!semanticEnabled || !isTauri() || !deterministic.analysis.isActionable || !deterministic.fidelity.passed) return deterministic;
+    const config: LocalSemanticConfig = { baseUrl: semanticUrl, engineerModel, verifierModel };
+    const refined = await refineWithIndependentLocalVerifier(deterministic.analysis, config);
+    if (refined.status === "ready") return applySemanticSections(deterministic, refined.sections);
+    return deterministic;
+  }
+
+  async function prepareDraft() {
     if (!draft.trim()) {
       setNotice("Write a request first, then prepare it.");
       return;
     }
-    const result = preparePrompt(draft);
+    const result = await prepareRequest(draft);
+    preparedPromptRef.current = result;
     setPreparedPrompt(result);
     const needsClarification = result.analysis.clarifications.length > 0;
     setNotice(needsClarification ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
-    speakStatus(needsClarification ? "One detail needs your attention. Please review the clarification." : "Your prompt is ready for review.");
+    speakCue({ type: "prompt-ready", needsClarification });
   }
 
   async function copyRequest() {
-    if (!preparedPrompt || !preparedPrompt.fidelity.passed || !preparedPrompt.analysis.isActionable) {
+    const prompt = preparedPromptRef.current;
+    if (!prompt || !prompt.fidelity.passed || !prompt.analysis.isActionable) {
       setNotice("Prepare a clear request and resolve its clarifications before copying.");
       return;
     }
     try {
-      if (isTauri()) await writeText(preparedPrompt.prompt);
-      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(preparedPrompt.prompt);
+      if (isTauri()) await writeText(prompt.prompt);
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(prompt.prompt);
       else throw new Error("Clipboard unavailable");
       setNotice("Prepared prompt copied. Review it in your coding app before submitting.");
-      speakStatus("Your prompt has been copied. Paste it into your coding app, review it, then press send when ready.");
+      speakCue({ type: "prompt-copied" });
     } catch {
       setNotice("Couldn't access the clipboard. Your request is still safe in this window.");
     }
@@ -323,7 +674,7 @@ export default function App() {
       <header className="app-topbar" data-tauri-drag-region>
         <Brand />
         <div className="topbar-right">
-          <span className="build-label"><i /> DESKTOP PREVIEW</span>
+          <span className="build-label"><i /> DESKTOP COMPANION</span>
           <button className="icon-button" aria-label="Open preferences" onClick={() => setShowSettings(true)}><Icon name="settings" /></button>
         </div>
       </header>
@@ -363,7 +714,7 @@ export default function App() {
             <span className="destination-check">{destination === item.name && <Icon name="check" size={14}/>}</span>
           </button>)}
         </div>
-        <div className="setup-note"><Icon name="shield" size={15}/> This saves your preference only. App detection and insertion will be enabled in a later phase.</div>
+        <div className="setup-note"><Icon name="shield" size={15}/> Your preferred app is a hint only. SPECORS targets the external window captured at activation; it verifies the window, not the editor's internal prompt field.</div>
         <div className="setup-actions"><button className="text-button" onClick={() => setScreen("welcome")}>Back</button><button className="primary-button" onClick={finishSetup}>Open SPECORS <Icon name="arrow" size={17}/></button></div>
       </section>}
 
@@ -381,7 +732,7 @@ export default function App() {
               {voiceState === "idle" ? <><span className="pill-hint">Start speaking</span><Waveform variant="dots"/></> :
                 voiceState === "listening" ? <><span className="pill-hint accent-text">Listening to your idea</span><Waveform variant="bars"/></> :
                 voiceState === "thinking" ? <><span className="pill-hint accent-text">Transcribing locally</span><span className="thinking-dots"><i/><i/><i/></span></> :
-                voiceState === "confirming" ? <><span className="pill-hint accent-text">May I copy it for you?</span><Icon name="check" size={17}/></> :
+                voiceState === "confirming" ? <><span className="pill-hint accent-text">May I insert it for you?</span><Icon name="check" size={17}/></> :
                 <><span className="pill-hint accent-text">Transcript ready</span><Icon name="check" size={17}/></>}
             </div>
             <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "End capture and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
@@ -402,7 +753,7 @@ export default function App() {
         </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
-          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
           <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={prepareDraft} disabled={!draft.trim()}>Prepare prompt <Icon name="arrow" size={15}/></button></div>
         </div>
         {preparedPrompt && <section className="input-panel prompt-review" aria-live="polite">
@@ -410,7 +761,7 @@ export default function App() {
           {preparedPrompt.analysis.clarifications.length > 0 ? <div className="clarification-list">
             <strong>One detail needs your attention</strong>
             {preparedPrompt.analysis.clarifications.map((item) => <p key={item.id}>{item.message}</p>)}
-            <small>SPECORS will not guess or expand your request. Edit your wording above to resolve this before copying.</small>
+            <small>SPECORS will not guess or expand your request. Edit your wording above to resolve this before handoff.</small>
           </div> : <pre className="prepared-prompt">{preparedPrompt.prompt}</pre>}
           <div className="input-panel-bottom">
             <span><Icon name="shield" size={14}/> Source wording retained · local processing only</span>
@@ -425,15 +776,50 @@ export default function App() {
           <div className="modal-heading"><div><div className="setup-kicker">YOUR WORKSPACE</div><h2 id="settings-title">Preferences</h2></div><button className="icon-button" aria-label="Close preferences" onClick={() => setShowSettings(false)}><Icon name="close"/></button></div>
           <label className="setting-label" htmlFor="preferred-app">Preferred coding app</label>
           <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
-          <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
+          <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use SPECORS speech feedback. The dedicated offline George voice is preferred when installed.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) { voiceDirectorRef.current.cancelPending(); stopVoicePlayback(); } }} /></label>
+          <div className="voice-controls">
+            <div className="setting-row"><span><b>Dedicated SPECORS voice</b><small>{voiceEngine.installed ? "Kokoro offline engine · George · generated on this device" : "Native Kokoro engine is wired in; its model assets are not installed yet."}</small></span><span className={voiceEngine.installed ? "setting-state setting-state-active" : "setting-state"}>{voiceEngine.installed ? "READY" : "NOT INSTALLED"}</span></div>
+            {!voiceEngine.installed && <div className="wake-model-install"><span>One-time official model download · approximately 320 MB · verified before activation</span><button className="model-download-button" onClick={installDedicatedVoiceModel} disabled={isInstallingVoiceModel}>{isInstallingVoiceModel ? "Installing…" : "Install George voice"}</button></div>}
+            {voiceInstallProgress && <div className="model-progress-wrap"><div className="model-progress-track"><i style={{ width: voiceInstallProgress.percent + "%" }}/></div><small>{voiceInstallProgress.message} · {voiceInstallProgress.percent}%</small></div>}
+            <small className="semantic-note">Model assets stay in app data / {voiceEngine.modelDirectory}. Speech is generated on this device; the model download is the only network step.</small>
+            <label className="setting-label" htmlFor="specors-voice-select">Fallback system voice</label>
+            <select id="specors-voice-select" value={selectedVoiceURI} onChange={(event) => setSelectedVoiceURI(event.target.value)}>
+              <option value="">Automatic · prefer local British English</option>
+              {availableVoices.filter((voice) => voice.localService).map((voice) => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} · {voice.lang}</option>)}
+            </select>
+            <small className="semantic-note">Only voices installed on this device are listed. The preferred George voice is selected automatically when the operating system provides a matching local voice.</small>
+            <label className="voice-range-label" htmlFor="specors-voice-rate"><span>Speaking speed</span><output>{voiceRate.toFixed(2)}×</output></label>
+            <input id="specors-voice-rate" type="range" min="0.75" max="1.2" step="0.05" value={voiceRate} onChange={(event) => setVoiceRate(Number(event.target.value))} />
+            <label className="voice-range-label" htmlFor="specors-voice-pitch"><span>Voice pitch</span><output>{voicePitch.toFixed(2)}</output></label>
+            <input id="specors-voice-pitch" type="range" min="0.7" max="1.2" step="0.05" value={voicePitch} onChange={(event) => setVoicePitch(Number(event.target.value))} />
+            <small className="semantic-note">Pitch control applies to the fallback system voice. Kokoro George uses the voice characteristics learned by its model.</small>
+            <label className="voice-range-label" htmlFor="specors-voice-volume"><span>Voice volume</span><output>{Math.round(voiceVolume * 100)}%</output></label>
+            <input id="specors-voice-volume" type="range" min="0" max="1" step="0.05" value={voiceVolume} onChange={(event) => setVoiceVolume(Number(event.target.value))} />
+            <button className="model-download-button voice-test-button" onClick={() => speakCue({ type: "preview" })} disabled={!voiceFeedbackEnabled || (!voiceEngine.installed && !availableVoices.some((voice) => voice.localService))}>Test voice</button>
+          </div>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
           <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; pauses never end the session.</small></span><span className="setting-state">ACTIVE</span></div>
-          <div className="setting-row"><span><b>Prompt engineering</b><small>Current engine is deterministic; local semantic model is still pending.</small></span><span className="setting-state muted">IN PROGRESS</span></div>
+          <div className="wake-phrase-settings">
+            <div className="setting-row"><span><b>Hey Spec wake phrase</b><small>Optional local standby. While armed, the microphone remains active and short audio frames are processed on this device only. No standby audio is saved or transcribed.</small></span><span className={wakePhraseStatus === "armed" ? "setting-state setting-state-active" : "setting-state"}>{wakePhraseStatus === "armed" ? "ARMED" : wakePhraseStatus === "starting" ? "STARTING" : wakePhraseStatus === "error" ? "ERROR" : "OFF"}</span></div>
+            {!wakePhraseModel.installed ? <div className="wake-model-install"><span>English keyword model · one-time 17 MB download</span><button className="model-download-button" onClick={downloadWakePhraseModel} disabled={isDownloadingWakeModel}>{isDownloadingWakeModel ? "Installing…" : "Install wake model"}</button></div> :
+              <label className="setting-row"><span><b>Enable standby listening</b><small>Say “Hey Spec” to open the overlay. Wake detection is not approval to insert or send anything.</small></span><input type="checkbox" checked={wakePhraseEnabled} onChange={(event) => { void setWakePhrasePreference(event.target.checked); }} /></label>}
+            <small className="semantic-note">Model: sherpa-onnx English GigaSpeech Zipformer KWS. Standby is disabled by default. You can switch it off here at any time; dismissing a session returns to standby only while this setting remains enabled.</small>
+          </div>
+          <div className="semantic-settings">
+            <label className="setting-row"><span><b>Local semantic refinement</b><small>Optional. Requires a local OpenAI-compatible server and two different local models.</small></span><input type="checkbox" checked={semanticEnabled} onChange={(event) => { const enabled = event.target.checked; setSemanticEnabled(enabled); localStorage.setItem("specors-semantic-enabled", enabled ? "on" : "off"); }} /></label>
+            <label className="setting-label" htmlFor="semantic-url">Local model server</label>
+            <input id="semantic-url" className="semantic-input" value={semanticUrl} onChange={(event) => { setSemanticUrl(event.target.value); localStorage.setItem("specors-local-model-url", event.target.value); }} placeholder="http://127.0.0.1:1234" />
+            <label className="setting-label" htmlFor="engineer-model">Engineering model ID</label>
+            <input id="engineer-model" className="semantic-input" value={engineerModel} onChange={(event) => { setEngineerModel(event.target.value); localStorage.setItem("specors-engineer-model", event.target.value); }} placeholder="Local model identifier" />
+            <label className="setting-label" htmlFor="verifier-model">Independent verifier model ID</label>
+            <input id="verifier-model" className="semantic-input" value={verifierModel} onChange={(event) => { setVerifierModel(event.target.value); localStorage.setItem("specors-verifier-model", event.target.value); }} placeholder="Different local model identifier" />
+            <small className="semantic-note">Only loopback HTTP endpoints are accepted. The verifier must use a different model ID. If either model is unavailable or verification is uncertain, SPECORS keeps the deterministic wording. Model downloads and server setup are not automated yet.</small>
+          </div>
           <button className="primary-button modal-done" onClick={() => setShowSettings(false)}>Done <Icon name="check" size={16}/></button>
         </section>
       </div>}
 
-      <footer className="global-footer"><span>SPECORS <b>·</b> DESKTOP FOUNDATION</span><span>BUILT AROUND YOUR INTENTION</span></footer>
+      <footer className="global-footer"><span>SPECORS <b>·</b> VOICE-TO-PROMPT COMPANION</span><span>BUILT AROUND YOUR INTENTION</span></footer>
     </main>
   );
 }

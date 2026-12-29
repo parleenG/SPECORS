@@ -62,8 +62,9 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 - Wake-word detection: local and optional.
 - Speech recognition: local, multilingual where supported, with chunked long-session processing.
 - Turn boundary: local voice-activity detection may identify approximately one second of silence as a candidate pause. This triggers prompt preparation and a spoken/visible permission request; it must not deactivate the overall SPECORS session. A negative, ambiguous, or interrupted answer returns to listening.
-- Text-to-speech: current implementation uses an installed local system voice through the desktop webview speech engine, with a silent-mode preference. Dedicated bundled voice selection and detailed voice controls remain future work.
-- Spoken status should be concise and interruptible.
+- Text-to-speech: native local Kokoro synthesis can use the George (bm_george) voice after the user explicitly installs the model. An installed local system voice remains the fallback.
+- Voice output has local speed, volume, voice and silent-mode preferences; native George is currently the single bundled-model speaker.
+- Spoken status should be concise. Playback can be cancelled on dismissal, new capture and silent mode; voice-driven barge-in is not implemented.
 - The application must never imply that it is listening when the microphone is not active.
 
 ## Privacy and user control
@@ -100,8 +101,25 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 - All core audio and prompt processing works offline after model installation.
 - CI and real desktop runtime tests cover Windows, macOS, and Linux before a production-ready claim.
 
-## Current implementation boundary (2026-12-28)
+## Current implementation boundary (2026-12-29)
 
-The repository currently contains the Tauri/React desktop foundation, typed deterministic intent extraction, a local Whisper transcription path, and clipboard handoff. The correction branch adds 30-second sequential transcription segments and removes the fixed 45-second browser capture timer. The global shortcut emits an activation event that starts capture automatically. The microphone session uses local energy-based pause detection to trigger a spoken approval step. The capture for that utterance ends so it can be transcribed; the overall SPECORS session remains active and resumes listening after a decline. Approval is recognized locally by transcribing the short response with Whisper. Captured audio is still buffered in memory until finishing, so bounded-memory streaming or temporary-file spooling remains a required follow-up for very long sessions. Optional spoken status feedback uses an installed local system voice.
+Implemented on the current development branch:
+- Tauri 2 desktop shell with React, TypeScript, Vite, a main workspace, and a dedicated compact non-focusable overlay window.
+- Global shortcut activation captures the external foreground-window identity before showing the overlay and starts local microphone capture when the Whisper model and microphone permission are available.
+- AudioWorklet-based microphone capture, 30-second source segments, serialized local Whisper transcription, bounded local disk spooling, and backpressure that pauses capture while transcription catches up.
+- Local pause detection that triggers request preparation and a spoken approval step. A decline or unclear response returns to listening; the overall session can be dismissed independently.
+- Explicit spoken approval before the initial Enigo-based native text insertion path. The captured application/process/window identity is revalidated immediately before typing. SPECORS never presses Enter or triggers Send.
+- A manual copy fallback when there is no detected target or native insertion is unavailable.
+- Deterministic intent extraction and source-faithful prompt structuring.
+- An optional two-pass local semantic refinement bridge is integrated: an engineering model proposes requirement-linked wording and a separately configured verifier model must approve it. The bridge accepts only loopback HTTP endpoints and falls back to deterministic source wording on errors, malformed output, missing provenance, or verifier uncertainty. A first-party model installer/manager and real inference-server compatibility validation are not yet implemented.
 
-The following remain future implementation work and must not be described as complete: wake-word detection, a native compact overlay, local semantic language-model rewriting, universal target detection/insertion, dedicated bundled TTS, bounded-memory streaming, and full cross-platform runtime validation. The current pause/approval prototype uses the installed local system voice and copies the approved prompt as a fallback; it does not yet type into another application's composer.
+Known release gates:
+- The current target snapshot verifies the external application/window, not the destination application's internal editable composer. The user must focus the intended prompt field before activation. Composer-level accessibility detection and reliable focus restoration are not implemented.
+- Enigo insertion, overlay non-focus behavior, background microphone continuity, permissions, cancellation, and clipboard fallback still require real desktop runtime tests on Windows, macOS, and Linux. Linux Wayland is not a universal supported target.
+- Wake phrase detection is integrated only as an opt-in prototype; the custom "Hey Spec" BPE token sequence and acoustic false-activation/miss rates are not validated. Keep it off by default.
+- Native Kokoro TTS and its installer are integrated, but packaged offline playback and audible speaker identity are not validated. The model digest is a locally measured integrity pin, not an upstream-signed checksum.
+- First-party semantic model installation/lifecycle management, configurable shortcut UI, and a complete capability-reporting system are not implemented. Optional semantic refinement requires a user-installed compatible local inference server and two distinct model IDs.
+- Voice-driven barge-in, a bounded priority queue, and a complete VoiceDirector state machine remain incomplete.
+- CI passing is necessary but does not replace real application-level runtime validation.
+
+Do not describe the current branch as production-ready until all acceptance criteria above have been met and the cross-platform runtime release gates have been signed off.
