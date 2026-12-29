@@ -80,18 +80,23 @@ A preview action should synthesize a short original test sentence. Preference ch
 ## Current implementation status (2026-12-29)
 
 Implemented in PR #8:
-- Local Whisper ASR and the explicit approval flow exist.
-- A native Rust Kokoro synthesis module now uses the pinned sherpa-onnx 2.0.4 `OfflineTts` API, with the published `bm_george` speaker ID (9), CPU inference, bounded text/output, and PCM16 WAV encoding.
-- Tauri commands expose local voice asset status and synthesis. Synthesis runs in a blocking worker rather than on the UI thread; the native engine is cached for reuse.
-- Frontend status feedback prefers the native Kokoro engine when its assets are present, with local system speech as a compatibility fallback.
-- Native playback is replaceable and interruptible; silent mode and session dismissal cancel pending/current speech.
-- Preferences retain local system voice selection, rate, pitch, volume, and preview controls. The native engine currently fixes its speaker to George; additional Kokoro voices are not exposed yet.
+- Local Whisper ASR and explicit insertion approval remain separate from speech output.
+- Native Rust Kokoro synthesis uses the pinned sherpa-onnx 2.0.4 `OfflineTts` API, the published `bm_george` speaker ID (9), CPU inference, bounded text/output, and PCM16 WAV encoding.
+- Tauri commands expose engine status, model installation, and synthesis. Inference and installation run in blocking workers; the TTS engine is cached for reuse.
+- The desktop UI has a one-click model installer. It downloads the fixed upstream release over HTTPS, checks the pinned archive byte length and SHA-256 before extraction, extracts only expected top-level assets, rejects unsafe archive paths and oversized entries, requires the upstream `LICENSE`, stages the install, and activates it only after validation.
+- The archive digest and byte length are pinned from the locally measured values recorded in sherpa-onnx issue #4002. This is an integrity pin, not an upstream digital signature; if the upstream asset changes, installation fails closed.
+- The sherpa-onnx maintainer stated in issue #4002 that eSpeak-NG has been removed since sherpa-onnx v2.0.0. The installer therefore does not extract the archive's legacy `espeak-ng-data` directory.
+- Voice feedback prefers native Kokoro George when installed and falls back to an installed local system voice otherwise. The approval question now uses the selected speech path and clearly states that SPECORS will not press Send.
+- A typed `VoiceDirector` maps interaction events to concise spoken messages and suppresses immediate duplicate announcements. Tests cover insertion wording, destination naming, clarification messaging, and duplicate suppression.
+- Native playback is interruptible by session dismissal, starting a new microphone capture, and silent mode. Model install progress is visible in settings.
 
 Still incomplete:
-- The Kokoro model installer is not implemented. Runtime expects `model.onnx`, `voices.bin`, and `tokens.txt` under the app data directory `models/kokoro-en-v0_19`. No unverified archive is downloaded automatically.
-- Model archive integrity, full license/redistribution review, installer progress/recovery, and asset cleanup remain release gates.
-- The dedicated engine has not yet been compiled or exercised in a packaged desktop build in this workspace. Do not claim the dedicated voice is ready until fresh CI and offline playback tests pass.
-- A typed VoiceDirector and bounded conversational speech policy are not yet integrated; current output is driven by existing status callbacks.
+- The native engine has not yet been compiled and exercised in a packaged desktop build in this workspace. The model archive digest is pinned but not cryptographically signed by the upstream maintainer.
+- The current VoiceDirector is an initial typed cue policy, not yet a full bounded priority queue or complete conversational state machine.
+- Voice-driven barge-in while TTS is speaking is not yet implemented. SPECORS currently waits for the spoken approval question to finish before opening the microphone, avoiding self-transcription but delaying interruption.
+- The Kokoro speaker is fixed to George. The voice pitch slider applies only to the system fallback; native Kokoro pitch is model-defined.
+- Offline playback after installation, voice quality, cancellation latency, memory use, and Windows/macOS/Linux runtime behavior still require real-device validation.
+- Keep the product's dedicated voice marked incomplete until the desktop build and offline acceptance tests pass.
 
 ## Acceptance tests before claiming completion
 
