@@ -32,6 +32,7 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 - Tauri global-shortcut, clipboard-manager, and positioner plugins
 - Enigo native text input for Windows, macOS, and Linux/X11; Linux Wayland input remains experimental and is not enabled as a universal capability
 - whisper.cpp through whisper-rs for optional offline speech transcription
+- llama-crab through a Tauri plugin for optional embedded GGUF inference
 
 See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries.
 
@@ -64,12 +65,13 @@ npm test
 - Local, deterministic intent extraction with conservative ambiguity checks.
 - User-approved native text insertion into the previously focused external window, with a fresh application/process/window identity check immediately before typing. The user must select the prompt composer before activation; composer-level accessibility detection is not yet implemented. If the target is missing, changed, or native input is unavailable, SPECORS fails closed and offers the approved clipboard fallback. SPECORS never submits prompts for the user.
 - Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model and when to activate the microphone. The model download is SHA-256 verified; audio is processed locally and is not uploaded. Longer recordings are split into 30-second transcription segments, queued sequentially, and temporarily spooled in the app's local cache with per-segment and total-pending size limits. There is no fixed 45-second session timer.
+- Optional on-device wording suggestions using Qwen3 1.7B Q4_K_M (approximately 1.28 GB). The model is downloaded only after explicit user action, SHA-256 verified, stored locally, and run through the embedded llama-crab runtime. Each generated sentence is mapped to a source requirement; omissions, duplicate mappings, and changed protected facts fail closed. The suggestion remains a proposal that the user must review; it is not a proof of semantic equivalence. If inference or validation fails, SPECORS retains the deterministic source-faithful prompt.
 
 The local speech model is deliberately small. Recognition quality varies by language, accent, microphone, and background noise; users should review the transcript before preparing a prompt.
 
 ## Not yet implemented
 
-- Model-assisted semantic rewriting and semantic redundancy removal.
+- Semantic-equivalence proof beyond the conservative source-mapping and protected-fact checks; the local model currently produces review-required suggestions, not verified rewrites.
 - Active coding-app detection.
 - Target-agnostic composer-level detection and automatic focus restoration. The current native handoff types only into the still-focused, identity-verified window; it does not inspect the target application's internal editor field.
 - Fully verified overlay focus behavior on Windows, macOS, and Linux; the current branch includes a dedicated compact, non-focusable floating overlay, but cross-platform runtime behavior still needs device testing.
@@ -79,7 +81,7 @@ The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the ap
 
 ## Project status
 
-**Desktop handoff and voice foundation: in progress.** The branch includes a compact overlay, local voice capture, spoken approval, and a first native insertion path. Cross-platform CI and real desktop runtime validation remain mandatory; composer-level detection and semantic model-assisted rewriting are not yet implemented.
+**Desktop handoff, offline voice, and local refinement foundations: in progress.** The branch includes a compact overlay, local voice capture, spoken approval, native insertion, and an optional embedded local model suggestion path. Cross-platform CI, real desktop inference, hardware profiling, and desktop runtime validation remain mandatory; composer-level detection and wake-word activation are not implemented.
 
 ## Scope boundary
 

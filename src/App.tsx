@@ -6,11 +6,13 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
 import { MicrophoneCapture } from "./speech/capture";
 import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
+import { generateLocalRefinementSuggestion, type LocalRefinementSuggestion } from "./intelligence/local-model";
 
 type Screen = "welcome" | "setup" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
 type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
 type SpeechModelStatus = { installed: boolean; sizeBytes: number | null };
+type SemanticModelStatus = { installed: boolean; sizeBytes: number | null; modelPath: string };
 type TargetSnapshot = { windowId: string | null; title: string; appId: string; appName: string | null; processId: number | null };
 
 const destinations: { name: Destination; detail: string; mark: string }[] = [
@@ -61,6 +63,12 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [voiceFeedbackEnabled, setVoiceFeedbackEnabled] = useState(() => localStorage.getItem("specors-voice-feedback") !== "off");
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
+  const [semanticModel, setSemanticModel] = useState<SemanticModelStatus>({ installed: false, sizeBytes: null, modelPath: "" });
+  const [semanticModelProgress, setSemanticModelProgress] = useState<number | null>(null);
+  const [isDownloadingSemanticModel, setIsDownloadingSemanticModel] = useState(false);
+  const [isRefiningLocally, setIsRefiningLocally] = useState(false);
+  const [refinementSuggestion, setRefinementSuggestion] = useState<LocalRefinementSuggestion | null>(null);
+  const [selectedRefinement, setSelectedRefinement] = useState<LocalRefinementSuggestion | null>(null);
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const [activeTarget, setActiveTarget] = useState<TargetSnapshot | null>(null);
@@ -70,10 +78,14 @@ export default function App() {
   const sessionGenerationRef = useRef(0);
   const transcriptionChainRef = useRef<Promise<void>>(Promise.resolve());
   const speechModelRef = useRef(speechModel);
+  const semanticModelRef = useRef(semanticModel);
+  const selectedRefinementRef = useRef<LocalRefinementSuggestion | null>(null);
   const voiceStateRef = useRef(voiceState);
   const captureModeRef = useRef<"request" | "approval">("request");
 
   useEffect(() => { speechModelRef.current = speechModel; }, [speechModel]);
+  useEffect(() => { semanticModelRef.current = semanticModel; }, [semanticModel]);
+  useEffect(() => { selectedRefinementRef.current = selectedRefinement; }, [selectedRefinement]);
   useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
   useEffect(() => { draftRef.current = draft; }, [draft]);
   useEffect(() => { activeTargetRef.current = activeTarget; }, [activeTarget]);
@@ -96,9 +108,16 @@ export default function App() {
     if (!isTauri()) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
+    let unlistenSemantic: (() => void) | undefined;
     let unlistenActivate: (() => void) | undefined;
     let unlistenDismiss: (() => void) | undefined;
 
+    void listen<number>("semantic-model-progress", (event) => setSemanticModelProgress(event.payload))
+      .then((stop) => { if (disposed) stop(); else unlistenSemantic = stop; })
+      .catch(() => { if (!disposed) setNotice("Local prompt model progress is unavailable."); });
+    void invoke<SemanticModelStatus>("semantic_model_status")
+      .then((status) => { if (!disposed) setSemanticModel(status); })
+      .catch(() => { if (!disposed) setNotice("Local prompt model status is unavailable."); });
     void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
       .then((stop) => { if (disposed) stop(); else unlisten = stop; })
       .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
@@ -107,6 +126,9 @@ export default function App() {
         const sessionGeneration = ++sessionGenerationRef.current;
         activeTargetRef.current = event.payload;
         setActiveTarget(event.payload);
+        setRefinementSuggestion(null);
+        setSelectedRefinement(null);
+        selectedRefinementRef.current = null;
         setScreen("home");
         window.setTimeout(() => {
           if (sessionGenerationRef.current === sessionGeneration) void startCapture();
@@ -121,6 +143,9 @@ export default function App() {
       captureRef.current = null;
       window.speechSynthesis?.cancel();
       captureModeRef.current = "request";
+      setRefinementSuggestion(null);
+      setSelectedRefinement(null);
+      selectedRefinementRef.current = null;
       voiceStateRef.current = "idle";
       setVoiceState("idle");
       setNotice("Session dismissed. Your draft is preserved.");
@@ -133,6 +158,7 @@ export default function App() {
     return () => {
       disposed = true;
       unlisten?.();
+      unlistenSemantic?.();
       unlistenActivate?.();
       unlistenDismiss?.();
       captureRef.current?.dispose();
@@ -214,7 +240,7 @@ export default function App() {
             try {
               await invoke("insert_approved_text", {
                 snapshot: target,
-                text: prompt.prompt,
+                text: selectedRefinementRef.current?.prompt ?? prompt.prompt,
                 approved: true,
               });
               setVoiceState("review");
@@ -232,6 +258,9 @@ export default function App() {
           }
         } else if (approval === "decline") {
           captureModeRef.current = "request";
+          setRefinementSuggestion(null);
+          setSelectedRefinement(null);
+          selectedRefinementRef.current = null;
           const additionalSpeech = stripApprovalControlPhrase(transcript);
           if (additionalSpeech) {
             const combinedDraft = [draftRef.current.trim(), additionalSpeech].filter(Boolean).join(" ");
@@ -243,6 +272,9 @@ export default function App() {
           setNotice("Of course. Keep speaking whenever you're ready.");
           void startCapture();
         } else {
+          setRefinementSuggestion(null);
+          setSelectedRefinement(null);
+          selectedRefinementRef.current = null;
           const combinedDraft = [draftRef.current.trim(), transcript].filter(Boolean).join(" ");
           draftRef.current = combinedDraft;
           setDraft(combinedDraft);
@@ -265,10 +297,30 @@ export default function App() {
         setNotice("I need you to review a clarification before I can ask to insert this prompt.");
         speakStatus("I need one clarification before this prompt is ready. Please review the overlay.");
       } else {
+        if (semanticModelRef.current.installed) {
+          setVoiceState("thinking");
+          voiceStateRef.current = "thinking";
+          setNotice("Preparing a wording suggestion with the local model. Your original request remains the source of truth.");
+          try {
+            const suggestion = await generateLocalRefinementSuggestion(result.analysis, semanticModelRef.current.modelPath);
+            if (sessionGenerationRef.current !== sessionGeneration) return;
+            setRefinementSuggestion(suggestion);
+            setSelectedRefinement(suggestion);
+            selectedRefinementRef.current = suggestion;
+            setNotice("Local suggestion ready. Review it in SPECORS; I will only type it after your approval.");
+          } catch (error) {
+            if (sessionGenerationRef.current !== sessionGeneration) return;
+            setSelectedRefinement(null);
+            selectedRefinementRef.current = null;
+            setNotice(error instanceof Error ? `${error.message} Using the source-faithful prompt instead.` : "Local refinement was unavailable. Using the source-faithful prompt instead.");
+          }
+        }
+        if (sessionGenerationRef.current !== sessionGeneration) return;
         setVoiceState("confirming");
+        voiceStateRef.current = "confirming";
         const target = activeTargetRef.current;
         const targetName = target?.appName || target?.appId || destination;
-        setNotice(`Prompt prepared. Active target: ${targetName}. Asking permission before native insertion.`);
+        setNotice(`Prompt prepared. Active target: ${targetName}. Review the wording and approve before native insertion.`);
         askForApproval();
       }
     } catch (error) {
@@ -281,6 +333,77 @@ export default function App() {
       voiceStateRef.current = "idle";
       setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "Transcription failed. Your typed draft has been preserved.");
     }
+  }
+
+  async function downloadSemanticModel() {
+    if (isDownloadingSemanticModel) return;
+    if (!isTauri()) {
+      setNotice("The local prompt model is available in the installed desktop app.");
+      return;
+    }
+    setIsDownloadingSemanticModel(true);
+    setSemanticModelProgress(0);
+    setNotice("Downloading the optional 1.28 GB local prompt model. This is a one-time download.");
+    try {
+      await invoke("download_semantic_model");
+      const status = await invoke<SemanticModelStatus>("semantic_model_status");
+      setSemanticModel(status);
+      setSemanticModelProgress(null);
+      setNotice("Local prompt model installed and SHA-256 verified. Prompt processing stays on this device.");
+    } catch (error) {
+      setSemanticModelProgress(null);
+      setNotice(error instanceof Error ? error.message : typeof error === "string" ? error : "The local prompt model download failed. You can retry later.");
+    } finally {
+      setIsDownloadingSemanticModel(false);
+    }
+  }
+
+  async function refineDraftLocally() {
+    const prompt = preparedPromptRef.current;
+    if (!prompt || !prompt.analysis.isActionable || !prompt.fidelity.passed) {
+      setNotice("Prepare an actionable source request before refining it.");
+      return;
+    }
+    if (!semanticModelRef.current.installed) {
+      setNotice("Install the optional local prompt model before refining wording.");
+      return;
+    }
+    setIsRefiningLocally(true);
+    setRefinementSuggestion(null);
+    setSelectedRefinement(null);
+    selectedRefinementRef.current = null;
+    setNotice("Loading the local model and preparing a wording-only suggestion…");
+    try {
+      const suggestion = await generateLocalRefinementSuggestion(prompt.analysis, semanticModelRef.current.modelPath);
+      setRefinementSuggestion(suggestion);
+      setSelectedRefinement(null);
+      selectedRefinementRef.current = null;
+      setNotice("Suggestion ready. Compare it with your original request before selecting it.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Local refinement failed. Your original wording is unchanged.");
+    } finally {
+      setIsRefiningLocally(false);
+    }
+  }
+
+  function selectRefinementSuggestion() {
+    if (!refinementSuggestion) return;
+    selectedRefinementRef.current = refinementSuggestion;
+    setSelectedRefinement(refinementSuggestion);
+    setNotice("Suggested wording selected. Review the source and refined text before copying or handing it off.");
+  }
+
+  function useOriginalWording() {
+    selectedRefinementRef.current = null;
+    setSelectedRefinement(null);
+    setNotice("The source-faithful wording is active. The local suggestion remains available for review.");
+  }
+
+  function discardRefinementSuggestion() {
+    selectedRefinementRef.current = null;
+    setSelectedRefinement(null);
+    setRefinementSuggestion(null);
+    setNotice("Local suggestion discarded. Your original wording is unchanged.");
   }
 
   async function startCapture() {
@@ -336,9 +459,12 @@ export default function App() {
   function askForApproval() {
     const target = activeTargetRef.current;
     const targetName = target?.appName || target?.appId || destination;
+    const reviewLead = selectedRefinementRef.current
+      ? "I prepared a local wording suggestion. Please review it in the SPECORS window. "
+      : "";
     const question = target
-      ? `May I type the prepared prompt into the currently focused window in ${targetName}? Make sure its prompt box is selected. I will not press send. Say yes, or say not yet to continue speaking.`
-      : `I could not identify an external target window. May I copy the prepared prompt instead? Say yes, or say not yet to continue speaking.`;
+      ? `${reviewLead}May I type the prepared prompt into the currently focused window in ${targetName}? Make sure its prompt box is selected. I will not press send. Say yes, or say not yet to continue speaking.`
+      : `${reviewLead}I could not identify an external target window. May I copy the prepared prompt instead? Say yes, or say not yet to continue speaking.`;
     if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
       captureModeRef.current = "approval";
       voiceStateRef.current = "confirming";
@@ -386,6 +512,9 @@ export default function App() {
     const result = preparePrompt(draft);
     preparedPromptRef.current = result;
     setPreparedPrompt(result);
+    setRefinementSuggestion(null);
+    setSelectedRefinement(null);
+    selectedRefinementRef.current = null;
     const needsClarification = result.analysis.clarifications.length > 0;
     setNotice(needsClarification ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
     speakStatus(needsClarification ? "One detail needs your attention. Please review the clarification." : "Your prompt is ready for review.");
@@ -398,8 +527,9 @@ export default function App() {
       return;
     }
     try {
-      if (isTauri()) await writeText(prompt.prompt);
-      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(prompt.prompt);
+      const textToCopy = selectedRefinementRef.current?.prompt ?? prompt.prompt;
+      if (isTauri()) await writeText(textToCopy);
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(textToCopy);
       else throw new Error("Clipboard unavailable");
       setNotice("Prepared prompt copied. Review it in your coding app before submitting.");
       speakStatus("Your prompt has been copied. Paste it into your coding app, review it, then press send when ready.");
@@ -491,9 +621,19 @@ export default function App() {
             speechModel.installed ? <span className="model-ready"><Icon name="check" size={14}/> READY</span> :
             <button className="model-download-button" onClick={downloadVoiceModel} disabled={isDownloadingModel}>Download model</button>}
         </div>}
+        {isTauri() && <div className="speech-model-panel semantic-model-panel">
+          <div className="speech-model-copy">
+            <span className="speech-model-kicker">LOCAL PROMPT ENGINE</span>
+            <strong>{semanticModel.installed ? "Local wording model ready" : "Optional local prompt refinement"}</strong>
+            <small>{semanticModel.installed ? "Qwen3 · offline inference · source-grounded suggestions" : "One-time 1.28 GB download · Qwen3 1.7B · all prompt processing stays on this device"}</small>
+          </div>
+          {semanticModelProgress !== null ? <div className="model-progress-wrap"><div className="model-progress-track"><i style={{ width: semanticModelProgress + "%" }}/></div><small>{semanticModelProgress}% downloaded</small></div> :
+            semanticModel.installed ? <span className="model-ready"><Icon name="check" size={14}/> READY</span> :
+            <button className="model-download-button" onClick={downloadSemanticModel} disabled={isDownloadingSemanticModel}>Download model</button>}
+        </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
-          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); setRefinementSuggestion(null); setSelectedRefinement(null); selectedRefinementRef.current = null; }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
           <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={prepareDraft} disabled={!draft.trim()}>Prepare prompt <Icon name="arrow" size={15}/></button></div>
         </div>
         {preparedPrompt && <section className="input-panel prompt-review" aria-live="polite">
@@ -507,6 +647,24 @@ export default function App() {
             <span><Icon name="shield" size={14}/> Source wording retained · local processing only</span>
             <button className="secondary-button" onClick={copyRequest} disabled={!preparedPrompt.analysis.isActionable || !preparedPrompt.fidelity.passed}>Copy prepared prompt <Icon name="arrow" size={15}/></button>
           </div>
+          {semanticModel.installed && <div className="refinement-actions">
+            <button className="secondary-button" onClick={refineDraftLocally} disabled={isRefiningLocally || preparedPrompt.analysis.clarifications.length > 0}>
+              {isRefiningLocally ? "Refining locally…" : "Refine wording locally"}
+            </button>
+          </div>}
+          {refinementSuggestion && <div className="refinement-suggestion">
+            <div className="input-panel-top"><label>LOCAL MODEL SUGGESTION</label><span>REVIEW AGAINST SOURCE BEFORE USE</span></div>
+            <pre className="prepared-prompt">{refinementSuggestion.prompt}</pre>
+            <div className="input-panel-bottom">
+              <span>{selectedRefinement ? "Current handoff wording · waiting for approval" : "Not selected · original wording remains active"}</span>
+              <div className="refinement-choice-actions">
+                {selectedRefinement
+                  ? <button className="secondary-button" onClick={useOriginalWording}>Use original wording</button>
+                  : <button className="secondary-button" onClick={selectRefinementSuggestion}>Use suggested wording</button>}
+                <button className="text-button" onClick={discardRefinementSuggestion}>Discard suggestion</button>
+              </div>
+            </div>
+          </div>}
         </section>}
         <div className="home-footer"><span><i/> {notice}</span><button onClick={() => setShowSettings(true)}>Preferences <Icon name="chevron" size={13}/></button></div>
       </section>}
@@ -519,7 +677,7 @@ export default function App() {
           <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
           <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; pauses never end the session.</small></span><span className="setting-state">ACTIVE</span></div>
-          <div className="setting-row"><span><b>Prompt engineering</b><small>Current engine is deterministic; local semantic model is still pending.</small></span><span className="setting-state muted">IN PROGRESS</span></div>
+          <div className="setting-row"><span><b>Prompt engineering</b><small>Local model suggestions are optional and must be reviewed before handoff.</small></span><span className="setting-state">LOCAL</span></div>
           <button className="primary-button modal-done" onClick={() => setShowSettings(false)}>Done <Icon name="check" size={16}/></button>
         </section>
       </div>}
