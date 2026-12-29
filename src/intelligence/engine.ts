@@ -1,4 +1,3 @@
-# src/intelligence/engine.ts
 
 export type RequirementKind = "goal" | "requirement" | "constraint" | "exclusion" | "context";
 

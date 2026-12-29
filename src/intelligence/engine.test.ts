@@ -1,4 +1,3 @@
-# src/intelligence/engine.test.ts
 
 import { describe, expect, it } from "vitest";
 import { analyzeIntent, preparePrompt, validateFidelity } from "./engine";
