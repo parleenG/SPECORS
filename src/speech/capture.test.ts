@@ -59,6 +59,19 @@ describe("pause confirmation detector", () => {
     expect(detector.process(silence)).toBe(false);
   });
 
+  it("ignores a brief loud transient before sustained speech", () => {
+    const detector = new PauseDetector(16_000, 0.01, 1_000);
+    expect(detector.process(new Float32Array(512).fill(0.8))).toBe(false);
+    expect(detector.process(new Float32Array(16_000))).toBe(false);
+  });
+
+  it("uses a lower release threshold to avoid splitting quieter speech", () => {
+    const detector = new PauseDetector(16_000, 0.01, 1_000);
+    expect(detector.process(new Float32Array(4_000).fill(0.1))).toBe(false);
+    expect(detector.process(new Float32Array(4_000).fill(0.008))).toBe(false);
+    expect(detector.process(new Float32Array(16_000))).toBe(true);
+  });
+
   it("resets the pause when the user resumes speaking", () => {
     const detector = new PauseDetector(16_000, 0.01, 1_000);
     detector.process(new Float32Array(4_000).fill(0.1));

@@ -8,6 +8,7 @@ const MAX_PENDING_TRANSCRIPTION_SEGMENTS = 2;
 
 export class PauseDetector {
   private speechDetected = false;
+  private speechCandidateSamples = 0;
   private quietSamples = 0;
   private fired = false;
 
@@ -15,19 +16,38 @@ export class PauseDetector {
     private readonly sampleRate: number,
     private readonly threshold = SPEECH_RMS_THRESHOLD,
     private readonly pauseMs = PAUSE_CONFIRMATION_MS,
+    private readonly speechAttackMs = 120,
   ) {}
 
   process(samples: Float32Array): boolean {
-    if (this.fired) return false;
+    if (this.fired || samples.length === 0) return false;
     let energy = 0;
-    for (let index = 0; index < samples.length; index += 1) energy += samples[index] * samples[index];
-    const rms = Math.sqrt(energy / Math.max(1, samples.length));
-    if (rms >= this.threshold) {
-      this.speechDetected = true;
+    for (let index = 0; index < samples.length; index += 1) {
+      const sample = Number.isFinite(samples[index]) ? samples[index] : 0;
+      energy += sample * sample;
+    }
+    const rms = Math.sqrt(energy / samples.length);
+
+    if (!this.speechDetected) {
+      if (rms >= this.threshold) {
+        this.speechCandidateSamples += samples.length;
+        if (this.speechCandidateSamples >= this.sampleRate * this.speechAttackMs / 1000) {
+          this.speechDetected = true;
+          this.quietSamples = 0;
+        }
+      } else {
+        // Brief clicks and isolated noisy frames must not start a voice turn.
+        this.speechCandidateSamples = 0;
+      }
+      return false;
+    }
+
+    // A lower release threshold avoids chopping speech when its volume fluctuates.
+    if (rms >= this.threshold * 0.65) {
       this.quietSamples = 0;
       return false;
     }
-    if (!this.speechDetected) return false;
+
     this.quietSamples += samples.length;
     if (this.quietSamples < this.sampleRate * this.pauseMs / 1000) return false;
     this.fired = true;
