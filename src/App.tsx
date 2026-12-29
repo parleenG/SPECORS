@@ -202,12 +202,17 @@ export default function App() {
     review: "Transcript ready · review before preparing",
   }[voiceState]), [voiceState]);
 
-  function speakStatus(message: string) {
-    if (!voiceFeedbackEnabled || typeof window === "undefined") return;
+  function stopVoicePlayback() {
+    nativeVoiceRequestRef.current += 1;
     window.speechSynthesis?.cancel();
     nativeVoiceAudioRef.current?.pause();
     nativeVoiceAudioRef.current = null;
-    const requestId = ++nativeVoiceRequestRef.current;
+  }
+
+  function speakStatus(message: string) {
+    if (!voiceFeedbackEnabled || typeof window === "undefined") return;
+    stopVoicePlayback();
+    const requestId = nativeVoiceRequestRef.current;
     void (async () => {
       if (isTauri() && voiceEngine.installed) {
         try {
@@ -299,6 +304,7 @@ export default function App() {
 
   async function startWakePhraseStandby() {
     if (!isTauri() || !wakePhraseEnabledRef.current || wakeCaptureRef.current) return;
+    stopVoicePlayback();
     if (voiceStateRef.current !== "idle" || captureRef.current) return;
     if (!wakePhraseModel.installed) {
       setWakePhraseStatus("error");
@@ -459,6 +465,7 @@ export default function App() {
   }
 
   async function startCapture() {
+    stopVoicePlayback();
     if (!isTauri()) {
       setNotice("Live voice capture is available in the installed desktop app.");
       return;
