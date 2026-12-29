@@ -87,6 +87,7 @@ function protectedTokens(text: string): string[] {
     /\b\d+(?:\.\d+)?(?:%|px|ms|s|kb|mb|gb)?\b/gi,
     /\b(?:not|don't|dont|never|without|exclude|avoid|only|exactly|at least|at most)\b/gi,
     /\b[A-Z]{2,}\b/g,
+    /\b(?:React|TypeScript|JavaScript|Node\.js|Next\.js|Tauri|Rust|Python|GitHub|GitLab|PostgreSQL|SQLite|Supabase|Vite|Vitest|Whisper|Qwen|Claude|OpenAI|Gemini|Groq|Cursor|Windsurf)\b/gi,
     /\b[A-Za-z0-9_-]+\.(?:ts|tsx|js|jsx|rs|py|json|yaml|yml|md|css|html)\b/gi
   ];
   const firstWord = text.trim().match(/^[A-Za-z][A-Za-z0-9]*/)?.[0]?.toLocaleLowerCase();
