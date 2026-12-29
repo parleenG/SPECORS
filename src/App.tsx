@@ -169,6 +169,7 @@ export default function App() {
       sessionGenerationRef.current += 1;
       captureRef.current?.dispose();
       captureRef.current = null;
+      voiceDirectorRef.current.cancelPending();
       stopVoicePlayback();
       captureModeRef.current = "request";
       voiceStateRef.current = "idle";
@@ -224,8 +225,7 @@ export default function App() {
   }
 
   function speakCue(cue: VoiceCue): Promise<void> {
-    const message = voiceDirectorRef.current.resolve(cue);
-    return message ? speakStatus(message) : Promise.resolve();
+    return voiceDirectorRef.current.enqueue(cue, (message) => speakStatus(message));
   }
 
   function speakStatus(message: string): Promise<void> {
@@ -374,6 +374,7 @@ export default function App() {
     if (!isTauri() || !wakePhraseEnabledRef.current || wakeCaptureRef.current || wakeStartInFlightRef.current) return;
     wakeStartInFlightRef.current = true;
     const startGeneration = ++wakeStartGenerationRef.current;
+    voiceDirectorRef.current.cancelPending();
     stopVoicePlayback();
     if (voiceStateRef.current !== "idle" || captureRef.current) return;
     if (!wakePhraseModel.installed) {
@@ -547,6 +548,7 @@ export default function App() {
   }
 
   async function startCapture() {
+    voiceDirectorRef.current.cancelPending();
     stopVoicePlayback();
     if (!isTauri()) {
       setNotice("Live voice capture is available in the installed desktop app.");
