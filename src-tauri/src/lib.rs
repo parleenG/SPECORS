@@ -18,6 +18,11 @@ const SPEECH_MODEL_URL: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin";
 const SPEECH_MODEL_SHA256: &str =
     "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21";
+const SEMANTIC_MODEL_URL: &str =
+    "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf";
+const SEMANTIC_MODEL_SHA256: &str =
+    "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5";
+const MAX_SEMANTIC_MODEL_BYTES: u64 = 1_500_000_000;
 const MAX_AUDIO_SECONDS: usize = 45;
 const AUDIO_SAMPLE_RATE: usize = 16_000;
 const MAX_MODEL_BYTES: u64 = 100 * 1024 * 1024;
@@ -152,6 +157,144 @@ fn download_model(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
     }
     fs::rename(&partial, path).map_err(|error| format!("Could not install speech model: {error}"))?;
     let _ = app.emit("speech-model-progress", 100_u8);
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SemanticModelStatus {
+    installed: bool,
+    size_bytes: Option<u64>,
+    model_path: String,
+}
+
+fn semantic_model_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let directory = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Could not locate app data directory: {error}"))?;
+    Ok(directory.join("models").join("qwen3-1.7b-q4_k_m.gguf"))
+}
+
+fn verify_semantic_model_file(path: &PathBuf) -> bool {
+    let Ok(mut file) = File::open(path) else { return false; };
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let Ok(count) = file.read(&mut buffer) else { return false; };
+        if count == 0 { break; }
+        hasher.update(&buffer[..count]);
+    }
+    format!("{:x}", hasher.finalize()) == SEMANTIC_MODEL_SHA256
+}
+
+#[tauri::command]
+fn semantic_model_status(app: AppHandle) -> Result<SemanticModelStatus, String> {
+    let path = semantic_model_path(&app)?;
+    let metadata = fs::metadata(&path).ok();
+    let size_bytes = metadata.map(|item| item.len());
+    let installed = size_bytes.is_some_and(|size| size > 1_000_000_000)
+        && verify_semantic_model_file(&path);
+    Ok(SemanticModelStatus {
+        installed,
+        size_bytes,
+        model_path: path.to_string_lossy().into_owned(),
+    })
+}
+
+#[tauri::command]
+async fn download_semantic_model(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        download_semantic_model_file(&semantic_model_path(&app)?, &app)
+    })
+    .await
+    .map_err(|error| format!("Semantic model download task failed: {error}"))?
+}
+
+fn download_semantic_model_file(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
+    if path.exists() && verify_semantic_model_file(path) {
+        let _ = app.emit("semantic-model-progress", 100_u8);
+        return Ok(());
+    }
+
+    let directory = path.parent().ok_or("Invalid semantic model directory")?;
+    fs::create_dir_all(directory)
+        .map_err(|error| format!("Could not create semantic model directory: {error}"))?;
+    let partial = path.with_extension("gguf.part");
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(1_800))
+        .build()
+        .map_err(|error| format!("Could not create semantic model download client: {error}"))?;
+    let mut response = client
+        .get(SEMANTIC_MODEL_URL)
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(|error| format!("Could not download the local prompt model: {error}"))?;
+
+    if response.content_length().is_some_and(|size| size > MAX_SEMANTIC_MODEL_BYTES) {
+        return Err("The local prompt model exceeds the allowed download size.".into());
+    }
+
+    let expected_size = response.content_length();
+    let mut file = File::create(&partial)
+        .map_err(|error| format!("Could not create local prompt model file: {error}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 256 * 1024];
+    let mut downloaded = 0_u64;
+    let _ = app.emit("semantic-model-progress", 0_u8);
+
+    loop {
+        let count = match response.read(&mut buffer) {
+            Ok(count) => count,
+            Err(error) => {
+                drop(file);
+                let _ = fs::remove_file(&partial);
+                return Err(format!("Local prompt model download was interrupted: {error}"));
+            }
+        };
+        if count == 0 { break; }
+        downloaded = downloaded.saturating_add(count as u64);
+        if downloaded > MAX_SEMANTIC_MODEL_BYTES {
+            drop(file);
+            let _ = fs::remove_file(&partial);
+            return Err("The local prompt model exceeded the allowed download size.".into());
+        }
+        hasher.update(&buffer[..count]);
+        if let Err(error) = file.write_all(&buffer[..count]) {
+            drop(file);
+            let _ = fs::remove_file(&partial);
+            return Err(format!("Could not save the local prompt model: {error}"));
+        }
+
+        let progress = expected_size
+            .filter(|total| *total > 0)
+            .map(|total| downloaded.saturating_mul(100) / total)
+            .unwrap_or_else(|| downloaded.saturating_mul(100) / MAX_SEMANTIC_MODEL_BYTES)
+            .min(99) as u8;
+        let _ = app.emit("semantic-model-progress", progress);
+    }
+
+    if let Err(error) = file.sync_all() {
+        drop(file);
+        let _ = fs::remove_file(&partial);
+        return Err(format!("Could not finalize the local prompt model: {error}"));
+    }
+    let actual_hash = format!("{:x}", hasher.finalize());
+    if actual_hash != SEMANTIC_MODEL_SHA256 {
+        drop(file);
+        let _ = fs::remove_file(&partial);
+        return Err("The local prompt model failed its SHA-256 integrity check.".into());
+    }
+
+    drop(file);
+    if path.exists() {
+        fs::remove_file(path)
+            .map_err(|error| format!("Could not replace the existing local prompt model: {error}"))?;
+    }
+    fs::rename(&partial, path)
+        .map_err(|error| format!("Could not install the local prompt model: {error}"))?;
+    let _ = app.emit("semantic-model-progress", 100_u8);
     Ok(())
 }
 
@@ -339,6 +482,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_positioner::init())
+        .plugin(tauri_plugin_llama_crab::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -362,7 +506,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![speech_model_status, download_speech_model, transcribe_audio, spool_audio_segment, transcribe_spooled_audio, desktop_target::verify_active_target_snapshot, native_insertion::insert_approved_text])
+        .invoke_handler(tauri::generate_handler![speech_model_status, download_speech_model, semantic_model_status, download_semantic_model, transcribe_audio, spool_audio_segment, transcribe_spooled_audio, desktop_target::verify_active_target_snapshot, native_insertion::insert_approved_text])
         .setup(|app| {
             cleanup_audio_spool(app.handle());
             app.global_shortcut()
