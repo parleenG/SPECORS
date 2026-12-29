@@ -14,6 +14,8 @@ type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
 type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
 type SpeechModelStatus = { installed: boolean; sizeBytes: number | null };
 type WakePhraseModelStatus = { installed: boolean; modelDirectory: string };
+type VoiceEngineStatus = { installed: boolean; voiceId: string; speakerId: number; sampleRate: number; modelDirectory: string };
+type SynthesizedSpeech = { audioBase64: string; mimeType: string; sampleRate: number; durationMs: number; voiceId: string };
 type TargetSnapshot = { windowId: string | null; title: string; appId: string; appName: string | null; processId: number | null };
 
 const destinations: { name: Destination; detail: string; mark: string }[] = [
@@ -69,6 +71,8 @@ export default function App() {
   const [voicePitch, setVoicePitch] = useState(() => Number(localStorage.getItem("specors-voice-pitch") || "0.92"));
   const [voiceVolume, setVoiceVolume] = useState(() => Number(localStorage.getItem("specors-voice-volume") || "0.85"));
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
+  const [voiceEngine, setVoiceEngine] = useState<VoiceEngineStatus>({ installed: false, voiceId: "bm_george", speakerId: 9, sampleRate: 24000, modelDirectory: "models/kokoro-en-v0_19" });
+  const nativeVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const [wakePhraseEnabled, setWakePhraseEnabled] = useState(() => localStorage.getItem("specors-wake-phrase-enabled") === "on");
@@ -152,6 +156,8 @@ export default function App() {
       captureRef.current?.dispose();
       captureRef.current = null;
       window.speechSynthesis?.cancel();
+      nativeVoiceAudioRef.current?.pause();
+      nativeVoiceAudioRef.current = null;
       captureModeRef.current = "request";
       voiceStateRef.current = "idle";
       setVoiceState("idle");
@@ -159,6 +165,9 @@ export default function App() {
       if (wakePhraseEnabledRef.current) window.setTimeout(() => void startWakePhraseStandby(), 500);
     }).then((stop) => { if (disposed) stop(); else unlistenDismiss = stop; })
       .catch(() => { if (!disposed) setNotice("Session dismissal event is unavailable."); });
+    void invoke<VoiceEngineStatus>("voice_engine_status")
+      .then((status) => { if (!disposed) setVoiceEngine(status); })
+      .catch(() => { if (!disposed) setNotice("Dedicated local voice status is unavailable."); });
     void invoke<SpeechModelStatus>("speech_model_status")
       .then((status) => { if (!disposed) setSpeechModel(status); })
       .catch(() => { if (!disposed) setNotice("Offline voice model status is unavailable."); });
@@ -192,23 +201,43 @@ export default function App() {
   }[voiceState]), [voiceState]);
 
   function speakStatus(message: string) {
-    if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const voices = window.speechSynthesis.getVoices();
-    const localVoices = voices.filter((voice) => voice.localService);
-    const selectedVoice = localVoices.find((voice) => voice.voiceURI === selectedVoiceURI);
-    const britishVoice = localVoices.find((voice) => voice.lang.toLowerCase() === "en-gb" && /george|daniel|ryan|oliver|male/i.test(voice.name))
-      ?? localVoices.find((voice) => voice.lang.toLowerCase() === "en-gb");
-    const localVoice = selectedVoice ?? britishVoice
-      ?? localVoices.find((voice) => voice.lang.toLowerCase().startsWith(navigator.language.toLowerCase().split("-")[0]))
-      ?? localVoices[0];
-    if (!localVoice) return;
-    const utterance = new SpeechSynthesisUtterance(message);
-    utterance.voice = localVoice;
-    utterance.rate = voiceRate;
-    utterance.pitch = voicePitch;
-    utterance.volume = voiceVolume;
-    window.speechSynthesis.speak(utterance);
+    if (!voiceFeedbackEnabled || typeof window === "undefined") return;
+    window.speechSynthesis?.cancel();
+    nativeVoiceAudioRef.current?.pause();
+    nativeVoiceAudioRef.current = null;
+    void (async () => {
+      if (isTauri() && voiceEngine.installed) {
+        try {
+          const speech = await invoke<SynthesizedSpeech>("synthesize_local_voice", {
+            text: message, speed: voiceRate, speakerId: voiceEngine.speakerId
+          });
+          const audio = new Audio("data:" + speech.mimeType + ";base64," + speech.audioBase64);
+          audio.volume = voiceVolume;
+          nativeVoiceAudioRef.current = audio;
+          audio.onended = () => { if (nativeVoiceAudioRef.current === audio) nativeVoiceAudioRef.current = null; };
+          audio.onerror = () => { if (nativeVoiceAudioRef.current === audio) nativeVoiceAudioRef.current = null; };
+          await audio.play();
+          return;
+        } catch (error) {
+          setNotice(typeof error === "string" ? error : "Dedicated voice playback failed; using the installed local system voice.");
+        }
+      }
+      if (!("speechSynthesis" in window)) return;
+      const localVoices = window.speechSynthesis.getVoices().filter((voice) => voice.localService);
+      const selectedVoice = localVoices.find((voice) => voice.voiceURI === selectedVoiceURI);
+      const britishVoice = localVoices.find((voice) => voice.lang.toLowerCase() === "en-gb" && /george|daniel|ryan|oliver|male/i.test(voice.name))
+        ?? localVoices.find((voice) => voice.lang.toLowerCase() === "en-gb");
+      const localVoice = selectedVoice ?? britishVoice
+        ?? localVoices.find((voice) => voice.lang.toLowerCase().startsWith(navigator.language.toLowerCase().split("-")[0]))
+        ?? localVoices[0];
+      if (!localVoice) return;
+      const utterance = new SpeechSynthesisUtterance(message);
+      utterance.voice = localVoice;
+      utterance.rate = voiceRate;
+      utterance.pitch = voicePitch;
+      utterance.volume = voiceVolume;
+      window.speechSynthesis.speak(utterance);
+    })();
   }
 
   function finishSetup() {
@@ -669,7 +698,9 @@ export default function App() {
           <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
           <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
           <div className="voice-controls">
-            <label className="setting-label" htmlFor="specors-voice-select">Speaking voice</label>
+            <div className="setting-row"><span><b>Dedicated SPECORS voice</b><small>{voiceEngine.installed ? "Kokoro offline engine · George · generated on this device" : "Native Kokoro engine is wired in; its model assets are not installed yet."}</small></span><span className={voiceEngine.installed ? "setting-state setting-state-active" : "setting-state"}>{voiceEngine.installed ? "READY" : "NOT INSTALLED"}</span></div>
+            {!voiceEngine.installed && <small className="semantic-note">Model directory: app data / {voiceEngine.modelDirectory}. A verified one-click model installer is still pending; SPECORS will not download an unverified archive.</small>}
+            <label className="setting-label" htmlFor="specors-voice-select">Fallback system voice</label>
             <select id="specors-voice-select" value={selectedVoiceURI} onChange={(event) => setSelectedVoiceURI(event.target.value)}>
               <option value="">Automatic · prefer local British English</option>
               {availableVoices.filter((voice) => voice.localService).map((voice) => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} · {voice.lang}</option>)}
