@@ -63,6 +63,11 @@ export default function App() {
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
   const [showSettings, setShowSettings] = useState(false);
   const [voiceFeedbackEnabled, setVoiceFeedbackEnabled] = useState(() => localStorage.getItem("specors-voice-feedback") !== "off");
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState(() => localStorage.getItem("specors-voice-uri") || "");
+  const [voiceRate, setVoiceRate] = useState(() => Number(localStorage.getItem("specors-voice-rate") || "0.96"));
+  const [voicePitch, setVoicePitch] = useState(() => Number(localStorage.getItem("specors-voice-pitch") || "0.92"));
+  const [voiceVolume, setVoiceVolume] = useState(() => Number(localStorage.getItem("specors-voice-volume") || "0.85"));
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
@@ -87,6 +92,17 @@ export default function App() {
   const captureModeRef = useRef<"request" | "approval">("request");
 
   useEffect(() => { speechModelRef.current = speechModel; }, [speechModel]);
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const refreshVoices = () => setAvailableVoices(window.speechSynthesis.getVoices());
+    refreshVoices();
+    window.speechSynthesis.addEventListener("voiceschanged", refreshVoices);
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", refreshVoices);
+  }, []);
+  useEffect(() => { localStorage.setItem("specors-voice-uri", selectedVoiceURI); }, [selectedVoiceURI]);
+  useEffect(() => { localStorage.setItem("specors-voice-rate", String(voiceRate)); }, [voiceRate]);
+  useEffect(() => { localStorage.setItem("specors-voice-pitch", String(voicePitch)); }, [voicePitch]);
+  useEffect(() => { localStorage.setItem("specors-voice-volume", String(voiceVolume)); }, [voiceVolume]);
   useEffect(() => { wakePhraseEnabledRef.current = wakePhraseEnabled; }, [wakePhraseEnabled]);
   useEffect(() => { voiceStateRef.current = voiceState; }, [voiceState]);
   useEffect(() => { draftRef.current = draft; }, [draft]);
@@ -179,14 +195,19 @@ export default function App() {
     if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const voices = window.speechSynthesis.getVoices();
-    const localVoice = voices.find((voice) => voice.localService && voice.lang.toLowerCase().startsWith(navigator.language.toLowerCase().split("-")[0]))
-      ?? voices.find((voice) => voice.localService);
+    const localVoices = voices.filter((voice) => voice.localService);
+    const selectedVoice = localVoices.find((voice) => voice.voiceURI === selectedVoiceURI);
+    const britishVoice = localVoices.find((voice) => voice.lang.toLowerCase() === "en-gb" && /george|daniel|ryan|oliver|male/i.test(voice.name))
+      ?? localVoices.find((voice) => voice.lang.toLowerCase() === "en-gb");
+    const localVoice = selectedVoice ?? britishVoice
+      ?? localVoices.find((voice) => voice.lang.toLowerCase().startsWith(navigator.language.toLowerCase().split("-")[0]))
+      ?? localVoices[0];
     if (!localVoice) return;
     const utterance = new SpeechSynthesisUtterance(message);
     utterance.voice = localVoice;
-    utterance.rate = 0.96;
-    utterance.pitch = 0.92;
-    utterance.volume = 0.85;
+    utterance.rate = voiceRate;
+    utterance.pitch = voicePitch;
+    utterance.volume = voiceVolume;
     window.speechSynthesis.speak(utterance);
   }
 
@@ -647,6 +668,21 @@ export default function App() {
           <label className="setting-label" htmlFor="preferred-app">Preferred coding app</label>
           <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
           <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
+          <div className="voice-controls">
+            <label className="setting-label" htmlFor="specors-voice-select">Speaking voice</label>
+            <select id="specors-voice-select" value={selectedVoiceURI} onChange={(event) => setSelectedVoiceURI(event.target.value)}>
+              <option value="">Automatic · prefer local British English</option>
+              {availableVoices.filter((voice) => voice.localService).map((voice) => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} · {voice.lang}</option>)}
+            </select>
+            <small className="semantic-note">Only voices installed on this device are listed. The preferred George voice is selected automatically when the operating system provides a matching local voice.</small>
+            <label className="voice-range-label" htmlFor="specors-voice-rate"><span>Speaking speed</span><output>{voiceRate.toFixed(2)}×</output></label>
+            <input id="specors-voice-rate" type="range" min="0.75" max="1.2" step="0.05" value={voiceRate} onChange={(event) => setVoiceRate(Number(event.target.value))} />
+            <label className="voice-range-label" htmlFor="specors-voice-pitch"><span>Voice pitch</span><output>{voicePitch.toFixed(2)}</output></label>
+            <input id="specors-voice-pitch" type="range" min="0.7" max="1.2" step="0.05" value={voicePitch} onChange={(event) => setVoicePitch(Number(event.target.value))} />
+            <label className="voice-range-label" htmlFor="specors-voice-volume"><span>Voice volume</span><output>{Math.round(voiceVolume * 100)}%</output></label>
+            <input id="specors-voice-volume" type="range" min="0" max="1" step="0.05" value={voiceVolume} onChange={(event) => setVoiceVolume(Number(event.target.value))} />
+            <button className="model-download-button voice-test-button" onClick={() => speakStatus("Hello. I'm Specors. I'll help turn your ideas into precise instructions, while keeping you in control.")} disabled={!availableVoices.some((voice) => voice.localService)}>Test voice</button>
+          </div>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
           <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; pauses never end the session.</small></span><span className="setting-state">ACTIVE</span></div>
           <div className="wake-phrase-settings">
