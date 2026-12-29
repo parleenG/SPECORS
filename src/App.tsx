@@ -78,6 +78,7 @@ export default function App() {
   const [isInstallingVoiceModel, setIsInstallingVoiceModel] = useState(false);
   const nativeVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const nativeVoiceRequestRef = useRef(0);
+  const speechFinishRef = useRef<(() => void) | null>(null);
   const voiceDirectorRef = useRef(new VoiceDirector());
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
@@ -217,18 +218,22 @@ export default function App() {
     window.speechSynthesis?.cancel();
     nativeVoiceAudioRef.current?.pause();
     nativeVoiceAudioRef.current = null;
+    const finish = speechFinishRef.current;
+    speechFinishRef.current = null;
+    finish?.();
   }
 
-  function speakCue(cue: VoiceCue) {
+  function speakCue(cue: VoiceCue): Promise<void> {
     const message = voiceDirectorRef.current.resolve(cue);
-    if (message) speakStatus(message);
+    return message ? speakStatus(message) : Promise.resolve();
   }
 
-  function speakStatus(message: string) {
-    if (!voiceFeedbackEnabled || typeof window === "undefined") return;
+  function speakStatus(message: string): Promise<void> {
+    if (!voiceFeedbackEnabled || typeof window === "undefined") return Promise.resolve();
     stopVoicePlayback();
     const requestId = nativeVoiceRequestRef.current;
-    void (async () => {
+
+    return (async () => {
       if (isTauri() && voiceEngine.installed) {
         try {
           const speech = await invoke<SynthesizedSpeech>("synthesize_local_voice", {
@@ -238,9 +243,20 @@ export default function App() {
           const audio = new Audio("data:" + speech.mimeType + ";base64," + speech.audioBase64);
           audio.volume = voiceVolume;
           nativeVoiceAudioRef.current = audio;
-          audio.onended = () => { if (nativeVoiceAudioRef.current === audio) nativeVoiceAudioRef.current = null; };
-          audio.onerror = () => { if (nativeVoiceAudioRef.current === audio) nativeVoiceAudioRef.current = null; };
-          await audio.play();
+          await new Promise<void>((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              if (speechFinishRef.current === finish) speechFinishRef.current = null;
+              if (nativeVoiceAudioRef.current === audio) nativeVoiceAudioRef.current = null;
+              resolve();
+            };
+            speechFinishRef.current = finish;
+            audio.onended = finish;
+            audio.onerror = finish;
+            void audio.play().catch(finish);
+          });
           return;
         } catch (error) {
           setNotice(typeof error === "string" ? error : "Dedicated voice playback failed; using the installed local system voice.");
@@ -261,7 +277,19 @@ export default function App() {
       utterance.rate = voiceRate;
       utterance.pitch = voicePitch;
       utterance.volume = voiceVolume;
-      window.speechSynthesis.speak(utterance);
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (speechFinishRef.current === finish) speechFinishRef.current = null;
+          resolve();
+        };
+        speechFinishRef.current = finish;
+        utterance.onend = finish;
+        utterance.onerror = finish;
+        window.speechSynthesis.speak(utterance);
+      });
     })();
   }
 
@@ -555,41 +583,17 @@ export default function App() {
   function askForApproval() {
     const target = activeTargetRef.current;
     const targetName = target?.appName || target?.appId || destination;
-    const question = target
-      ? `May I type the prepared prompt into the currently focused window in ${targetName}? Make sure its prompt box is selected. I will not press send. Say yes, or say not yet to continue speaking.`
-      : `I could not identify an external target window. May I copy the prepared prompt instead? Say yes, or say not yet to continue speaking.`;
-    if (!voiceFeedbackEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
-      captureModeRef.current = "approval";
-      voiceStateRef.current = "confirming";
-      void startCapture();
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const localVoice = window.speechSynthesis.getVoices().find((voice) => voice.localService);
-    if (!localVoice) {
-      captureModeRef.current = "approval";
-      voiceStateRef.current = "confirming";
-      setNotice("Local speech output is unavailable. Listening for your spoken approval.");
-      void startCapture();
-      return;
-    }
-    const utterance = new SpeechSynthesisUtterance(question);
-    const sessionGeneration = sessionGenerationRef.current;
-    let approvalCaptureStarted = false;
-    const beginApprovalCapture = () => {
-      if (approvalCaptureStarted || sessionGenerationRef.current !== sessionGeneration) return;
-      approvalCaptureStarted = true;
-      captureModeRef.current = "approval";
-      voiceStateRef.current = "confirming";
-      setVoiceState("confirming");
-      void startCapture();
+    const cue: VoiceCue = {
+      type: "approval-requested",
+      destination: targetName,
+      targetAvailable: Boolean(target),
     };
-    utterance.voice = localVoice;
-    utterance.rate = 0.96;
-    utterance.pitch = 0.92;
-    utterance.onend = beginApprovalCapture;
-    utterance.onerror = beginApprovalCapture;
-    window.speechSynthesis.speak(utterance);
+    captureModeRef.current = "approval";
+    voiceStateRef.current = "confirming";
+    setVoiceState("confirming");
+    void speakCue(cue).finally(() => {
+      if (voiceStateRef.current === "confirming") void startCapture();
+    });
   }
 
   function toggleCapture() {
