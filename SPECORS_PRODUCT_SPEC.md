@@ -100,8 +100,22 @@ SPECORS is not limited to an allowlist of coding apps and must not require a sep
 - All core audio and prompt processing works offline after model installation.
 - CI and real desktop runtime tests cover Windows, macOS, and Linux before a production-ready claim.
 
-## Current implementation boundary (2026-12-28)
+## Current implementation boundary (2026-12-29)
 
-The repository currently contains the Tauri/React desktop foundation, typed deterministic intent extraction, a local Whisper transcription path, and clipboard handoff. The correction branch adds 30-second sequential transcription segments and removes the fixed 45-second browser capture timer. The global shortcut emits an activation event that starts capture automatically. The microphone session uses local energy-based pause detection to trigger a spoken approval step. The capture for that utterance ends so it can be transcribed; the overall SPECORS session remains active and resumes listening after a decline. Approval is recognized locally by transcribing the short response with Whisper. Captured audio is still buffered in memory until finishing, so bounded-memory streaming or temporary-file spooling remains a required follow-up for very long sessions. Optional spoken status feedback uses an installed local system voice.
+Implemented on the current development branch:
+- Tauri 2 desktop shell with React, TypeScript, Vite, a main workspace, and a dedicated compact non-focusable overlay window.
+- Global shortcut activation captures the external foreground-window identity before showing the overlay and starts local microphone capture when the Whisper model and microphone permission are available.
+- AudioWorklet-based microphone capture, 30-second source segments, serialized local Whisper transcription, bounded local disk spooling, and backpressure that pauses capture while transcription catches up.
+- Local pause detection that triggers request preparation and a spoken approval step. A decline or unclear response returns to listening; the overall session can be dismissed independently.
+- Explicit spoken approval before the initial Enigo-based native text insertion path. The captured application/process/window identity is revalidated immediately before typing. SPECORS never presses Enter or triggers Send.
+- A manual copy fallback when there is no detected target or native insertion is unavailable.
+- Deterministic intent extraction and source-faithful prompt structuring. A local semantic rewriting model is not yet integrated.
 
-The following remain future implementation work and must not be described as complete: wake-word detection, a native compact overlay, local semantic language-model rewriting, universal target detection/insertion, dedicated bundled TTS, bounded-memory streaming, and full cross-platform runtime validation. The current pause/approval prototype uses the installed local system voice and copies the approved prompt as a fallback; it does not yet type into another application's composer.
+Known release gates:
+- The current target snapshot verifies the external application/window, not the destination application's internal editable composer. The user must focus the intended prompt field before activation. Composer-level accessibility detection and reliable focus restoration are not implemented.
+- Enigo insertion, overlay non-focus behavior, background microphone continuity, permissions, cancellation, and clipboard fallback still require real desktop runtime tests on Windows, macOS, and Linux. Linux Wayland is not a universal supported target.
+- Wake phrase detection, bundled local semantic prompt engineering, dedicated bundled TTS, configurable shortcut UI, and capability reporting are not yet implemented.
+- The local system speech voice is used for spoken prompts where available; users can disable it.
+- CI passing is necessary but does not replace real application-level runtime validation.
+
+Do not describe the current branch as production-ready until all acceptance criteria above have been met and the cross-platform runtime release gates have been signed off.
