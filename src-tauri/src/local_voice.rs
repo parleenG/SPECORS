@@ -5,7 +5,6 @@ use sherpa_onnx::{
 };
 use std::{
     fs,
-    io::Cursor,
     path::PathBuf,
     sync::{Mutex, OnceLock},
 };
