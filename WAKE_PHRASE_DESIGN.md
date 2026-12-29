@@ -43,7 +43,7 @@ Reference material:
 ## Remaining production validation gates
 
 1. Complete licensing and redistribution review for the pinned sherpa-onnx crate and selected model.
-2. Validate the exact custom BPE keyword encoding for "Hey Spec"; the current smoke test uses the upstream model's sample keyword file and does not prove the custom phrase works.
+2. Replay human-reviewed positive and negative audio fixtures for "Hey Spec". CI now tokenizes the phrase from the pinned model BPE vocabulary and initializes sherpa-onnx with the generated custom keyword, but this does not establish acoustic detection accuracy.
 3. Add human-reviewed positive and negative audio fixtures, including similar-sounding phrases and noisy-room samples.
 4. Measure false activations per hour, missed detections, CPU, memory, and package size on representative hardware.
 5. Test microphone permission loss, device removal/change, suspend/resume, TTS echo, app shutdown, and shortcut coexistence.
