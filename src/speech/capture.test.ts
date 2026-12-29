@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { encodePcm16Base64, PauseDetector, resampleTo16k, splitPcm16IntoBase64Segments } from "./capture";
+import { encodePcm16Base64, MicrophoneCapture, PauseDetector, resampleTo16k, splitPcm16IntoBase64Segments } from "./capture";
 
 describe("local speech audio preparation", () => {
   it("resamples one second of 48 kHz audio to 16 kHz", () => {
@@ -85,7 +85,7 @@ describe("MicrophoneCapture startup lifecycle", () => {
       mediaDevices: { getUserMedia }
     });
 
-    const capture = new (await import("./capture")).MicrophoneCapture();
+    const capture = new MicrophoneCapture();
     const starting = capture.start();
 
     capture.dispose();
