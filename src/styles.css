@@ -293,3 +293,15 @@ h1 em { color: var(--teal); font-style: normal; }
     flex-direction: column;
   }
 }
+
+.refinement-choice-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 520px) {
+  .refinement-choice-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
