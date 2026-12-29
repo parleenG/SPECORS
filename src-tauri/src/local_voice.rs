@@ -3,18 +3,28 @@ use sherpa_onnx::{
     GenerationConfig, OfflineTts, OfflineTtsConfig, OfflineTtsKokoroModelConfig,
     OfflineTtsModelConfig,
 };
+use sha2::{Digest, Sha256};
 use std::{
-    fs,
-    path::PathBuf,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::{Component, Path, PathBuf},
     sync::{Mutex, OnceLock},
+    time::Duration,
 };
-use tauri::{AppHandle, Manager};
+use bzip2::read::BzDecoder;
+use tauri::{AppHandle, Emitter, Manager};
 
 const MODEL_DIRECTORY: &str = "models/kokoro-en-v0_19";
 const MAX_TEXT_BYTES: usize = 4_000;
 const MAX_AUDIO_SECONDS: usize = 90;
 const SAMPLE_RATE: u32 = 24_000;
 const GEORGE_SPEAKER_ID: i32 = 9;
+const MODEL_ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2";
+// SHA-256 and byte length recorded for this exact upstream release asset.
+const MODEL_ARCHIVE_SHA256: &str = "912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7";
+const MODEL_ARCHIVE_BYTES: u64 = 319_625_534;
+const MAX_MODEL_ARCHIVE_BYTES: u64 = 350 * 1024 * 1024;
+const MAX_EXTRACTED_BYTES: u64 = 400 * 1024 * 1024;
 
 static ENGINE: OnceLock<Mutex<Option<OfflineTts>>> = OnceLock::new();
 
@@ -26,6 +36,175 @@ pub struct VoiceEngineStatus {
     speaker_id: i32,
     sample_rate: u32,
     model_directory: &'static str,
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct VoiceInstallProgress {
+    phase: &'static str,
+    percent: u8,
+    message: String,
+}
+
+fn emit_install_progress(app: &AppHandle, phase: &'static str, percent: u8, message: &str) {
+    let _ = app.emit("voice-model-install-progress", VoiceInstallProgress {
+        phase,
+        percent,
+        message: message.to_string(),
+    });
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file = File::open(path).map_err(|error| format!("Could not read model archive: {error}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let count = file.read(&mut buffer).map_err(|error| format!("Could not hash model archive: {error}"))?;
+        if count == 0 { break; }
+        hasher.update(&buffer[..count]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn safe_archive_file_path(path: &Path) -> Option<&str> {
+    let components: Vec<_> = path.components().collect();
+    if components.len() != 2 { return None; }
+    match (&components[0], &components[1]) {
+        (Component::Normal(root), Component::Normal(file))
+            if root == "kokoro-en-v0_19" => file.to_str(),
+        _ => None,
+    }
+}
+
+fn extract_verified_model(archive_path: &Path, staging: &Path) -> Result<(), String> {
+    fs::create_dir_all(staging).map_err(|error| format!("Could not create model staging directory: {error}"))?;
+    let archive_file = File::open(archive_path).map_err(|error| format!("Could not open downloaded model: {error}"))?;
+    let decoder = BzDecoder::new(archive_file);
+    let mut archive = tar::Archive::new(decoder);
+    let entries = archive.entries().map_err(|error| format!("Invalid model archive: {error}"))?;
+    let mut seen_model = false;
+    let mut seen_voices = false;
+    let mut seen_tokens = false;
+    let mut seen_license = false;
+    let mut extracted_total = 0_u64;
+
+    for entry_result in entries {
+        let mut entry = entry_result.map_err(|error| format!("Could not read model archive entry: {error}"))?;
+        if !entry.header().entry_type().is_file() { continue; }
+        let entry_path = entry.path().map_err(|error| format!("Invalid model archive path: {error}"))?;
+        let Some(name) = safe_archive_file_path(&entry_path) else { continue; };
+        let limit = match name {
+            "model.onnx" => 380 * 1024 * 1024,
+            "voices.bin" => 16 * 1024 * 1024,
+            "tokens.txt" => 1024 * 1024,
+            "LICENSE" => 256 * 1024,
+            "README.md" => 64 * 1024,
+            _ => continue,
+        };
+        let declared_size = entry.size();
+        if declared_size == 0 || declared_size > limit {
+            return Err(format!("Model archive entry {name} has an invalid size."));
+        }
+        extracted_total = extracted_total.saturating_add(declared_size);
+        if extracted_total > MAX_EXTRACTED_BYTES {
+            return Err("Model archive expands beyond the allowed installation size.".into());
+        }
+        let destination = staging.join(name);
+        let mut output = OpenOptions::new().write(true).create_new(true).open(&destination)
+            .map_err(|error| format!("Could not create model asset {name}: {error}"))?;
+        let mut bounded = (&mut entry).take(limit + 1);
+        let copied = std::io::copy(&mut bounded, &mut output)
+            .map_err(|error| format!("Could not extract model asset {name}: {error}"))?;
+        if copied != declared_size || copied > limit {
+            return Err(format!("Model archive entry {name} did not match its declared size."));
+        }
+        output.sync_all().map_err(|error| format!("Could not flush model asset {name}: {error}"))?;
+        match name {
+            "model.onnx" => seen_model = true,
+            "voices.bin" => seen_voices = true,
+            "tokens.txt" => seen_tokens = true,
+            "LICENSE" => seen_license = true,
+            _ => {}
+        }
+    }
+
+    if !(seen_model && seen_voices && seen_tokens && seen_license) {
+        return Err("The upstream archive is missing a required model file or its LICENSE notice.".into());
+    }
+    Ok(())
+}
+
+fn install_model(app: AppHandle) -> Result<VoiceEngineStatus, String> {
+    let directory = model_directory(&app)?;
+    if model_is_installed(&directory) {
+        return voice_engine_status(app);
+    }
+    if ENGINE.get().and_then(|engine| engine.lock().ok()).is_some_and(|engine| engine.is_some()) {
+        return Err("The voice engine is already loaded. Restart SPECORS before reinstalling its model.".into());
+    }
+
+    let root = directory.parent().ok_or_else(|| "Invalid model directory.".to_string())?;
+    fs::create_dir_all(root).map_err(|error| format!("Could not create model directory: {error}"))?;
+    let cache = app.path().app_cache_dir().map_err(|error| format!("Could not locate app cache: {error}"))?;
+    fs::create_dir_all(&cache).map_err(|error| format!("Could not create model download cache: {error}"))?;
+    let archive_path = cache.join("kokoro-en-v0_19.tar.bz2.part");
+    let staging = root.join(".kokoro-en-v0_19-installing");
+    let _ = fs::remove_file(&archive_path);
+    let _ = fs::remove_dir_all(&staging);
+
+    let result = (|| {
+        emit_install_progress(&app, "download", 0, "Connecting to the official model release…");
+        let client = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(900))
+            .build()
+            .map_err(|error| format!("Could not create model downloader: {error}"))?;
+        let mut response = client.get(MODEL_ARCHIVE_URL).send()
+            .map_err(|error| format!("Model download failed: {error}"))?
+            .error_for_status()
+            .map_err(|error| format!("Model release returned an error: {error}"))?;
+        if response.content_length().is_some_and(|length| length != MODEL_ARCHIVE_BYTES) {
+            return Err("The model server reported an unexpected archive size.".into());
+        }
+        let mut output = File::create(&archive_path)
+            .map_err(|error| format!("Could not create temporary model archive: {error}"))?;
+        let mut hasher = Sha256::new();
+        let mut downloaded = 0_u64;
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            let count = response.read(&mut buffer)
+                .map_err(|error| format!("Model download was interrupted: {error}"))?;
+            if count == 0 { break; }
+            downloaded = downloaded.saturating_add(count as u64);
+            if downloaded > MAX_MODEL_ARCHIVE_BYTES || downloaded > MODEL_ARCHIVE_BYTES {
+                return Err("The model server sent more data than the pinned release asset.".into());
+            }
+            hasher.update(&buffer[..count]);
+            output.write_all(&buffer[..count])
+                .map_err(|error| format!("Could not save model download: {error}"))?;
+            let percent = ((downloaded.saturating_mul(70)) / MODEL_ARCHIVE_BYTES).min(70) as u8;
+            emit_install_progress(&app, "download", percent, "Downloading the Kokoro voice model…");
+        }
+        output.sync_all().map_err(|error| format!("Could not flush model download: {error}"))?;
+        let digest = format!("{:x}", hasher.finalize());
+        if downloaded != MODEL_ARCHIVE_BYTES || digest != MODEL_ARCHIVE_SHA256 {
+            return Err("Model integrity verification failed. The incomplete download has been rejected.".into());
+        }
+
+        emit_install_progress(&app, "verify", 72, "Model archive integrity verified.");
+        extract_verified_model(&archive_path, &staging)?;
+        emit_install_progress(&app, "extract", 92, "Checking extracted model assets and license…");
+        if directory.exists() {
+            fs::remove_dir_all(&directory).map_err(|error| format!("Could not replace an incomplete previous model install: {error}"))?;
+        }
+        fs::rename(&staging, &directory)
+            .map_err(|error| format!("Could not activate the verified local model: {error}"))?;
+        emit_install_progress(&app, "complete", 100, "Dedicated SPECORS voice model installed.");
+        voice_engine_status(app.clone())
+    })();
+
+    let _ = fs::remove_file(&archive_path);
+    if result.is_err() { let _ = fs::remove_dir_all(&staging); }
+    result
 }
 
 #[derive(serde::Serialize)]
@@ -179,6 +358,13 @@ fn synthesize(
         duration_ms,
         voice_id: "bm_george",
     })
+}
+
+#[tauri::command]
+pub async fn install_local_voice_model(app: AppHandle) -> Result<VoiceEngineStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || install_model(app))
+        .await
+        .map_err(|error| format!("Voice model installation task failed: {error}"))?
 }
 
 #[tauri::command]
