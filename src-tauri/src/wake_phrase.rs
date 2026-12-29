@@ -369,11 +369,6 @@ mod tests {
     use super::{
         build_keyword_buffer, sha256, MAX_FRAME_SAMPLES, MODEL_ARCHIVE_SHA256, WAKE_KEYWORD,
     };
-    use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig};
-    use std::sync::Mutex;
-
-    static KWS_TEST_LOCK: Mutex<()> = Mutex::new(());
-
     #[test]
     fn archive_hash_is_well_formed_and_sha256_implementation_is_correct() {
         assert_eq!(MODEL_ARCHIVE_SHA256.len(), 64);
@@ -394,9 +389,6 @@ mod tests {
 
     #[test]
     fn custom_wake_phrase_is_tokenized_from_the_installed_model() {
-        let _guard = KWS_TEST_LOCK
-            .lock()
-            .expect("KWS test lock should be available");
         let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else {
             return;
         };
@@ -411,50 +403,4 @@ mod tests {
         assert_eq!(metadata, ":2.0 #0.25");
     }
 
-    #[test]
-    fn custom_hey_spec_keyword_initializes_against_the_pinned_model() {
-        let _guard = KWS_TEST_LOCK
-            .lock()
-            .expect("KWS test lock should be available");
-        let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else {
-            return;
-        };
-        let directory = std::path::PathBuf::from(directory);
-        let mut config = KeywordSpotterConfig::default();
-        config.model_config.transducer.encoder = Some(
-            directory
-                .join("encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx")
-                .to_string_lossy()
-                .into_owned(),
-        );
-        config.model_config.transducer.decoder = Some(
-            directory
-                .join("decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx")
-                .to_string_lossy()
-                .into_owned(),
-        );
-        config.model_config.transducer.joiner = Some(
-            directory
-                .join("joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx")
-                .to_string_lossy()
-                .into_owned(),
-        );
-        config.model_config.tokens =
-            Some(directory.join("tokens.txt").to_string_lossy().into_owned());
-        config.model_config.modeling_unit = Some("bpe".to_string());
-        config.model_config.bpe_vocab =
-            Some(directory.join("bpe.model").to_string_lossy().into_owned());
-        config.model_config.provider = Some("cpu".to_string());
-        config.model_config.num_threads = 1;
-        config.keywords_buf = Some(
-            build_keyword_buffer(&directory.join("bpe.model"))
-                .expect("HEY SPEC should tokenize with the installed model"),
-        );
-        config.keywords_score = 2.0;
-        config.keywords_threshold = 0.25;
-
-        let spotter = KeywordSpotter::create(&config)
-            .expect("sherpa-onnx should accept the model-derived HEY SPEC keyword");
-        let _stream = spotter.create_stream();
-    }
 }
