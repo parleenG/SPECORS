@@ -393,6 +393,19 @@ export default function App() {
     setNotice("Suggested wording selected. Review the source and refined text before copying or handing it off.");
   }
 
+  function useOriginalWording() {
+    selectedRefinementRef.current = null;
+    setSelectedRefinement(null);
+    setNotice("The source-faithful wording is active. The local suggestion remains available for review.");
+  }
+
+  function discardRefinementSuggestion() {
+    selectedRefinementRef.current = null;
+    setSelectedRefinement(null);
+    setRefinementSuggestion(null);
+    setNotice("Local suggestion discarded. Your original wording is unchanged.");
+  }
+
   async function startCapture() {
     if (!isTauri()) {
       setNotice("Live voice capture is available in the installed desktop app.");
@@ -644,9 +657,12 @@ export default function App() {
             <pre className="prepared-prompt">{refinementSuggestion.prompt}</pre>
             <div className="input-panel-bottom">
               <span>{selectedRefinement ? "Current handoff wording · waiting for approval" : "Not selected · original wording remains active"}</span>
-              <button className="secondary-button" onClick={selectRefinementSuggestion} disabled={!!selectedRefinement}>
-                {selectedRefinement ? "Selected" : "Use suggested wording"}
-              </button>
+              <div className="refinement-choice-actions">
+                {selectedRefinement
+                  ? <button className="secondary-button" onClick={useOriginalWording}>Use original wording</button>
+                  : <button className="secondary-button" onClick={selectRefinementSuggestion}>Use suggested wording</button>}
+                <button className="text-button" onClick={discardRefinementSuggestion}>Discard suggestion</button>
+              </div>
             </div>
           </div>}
         </section>}
