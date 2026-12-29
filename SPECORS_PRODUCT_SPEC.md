@@ -109,12 +109,13 @@ Implemented on the current development branch:
 - Local pause detection that triggers request preparation and a spoken approval step. A decline or unclear response returns to listening; the overall session can be dismissed independently.
 - Explicit spoken approval before the initial Enigo-based native text insertion path. The captured application/process/window identity is revalidated immediately before typing. SPECORS never presses Enter or triggers Send.
 - A manual copy fallback when there is no detected target or native insertion is unavailable.
-- Deterministic intent extraction and source-faithful prompt structuring. A local semantic rewriting model is not yet integrated.
+- Deterministic intent extraction and source-faithful prompt structuring.
+- An optional two-pass local semantic refinement bridge is integrated: an engineering model proposes requirement-linked wording and a separately configured verifier model must approve it. The bridge accepts only loopback HTTP endpoints and falls back to deterministic source wording on errors, malformed output, missing provenance, or verifier uncertainty. A first-party model installer/manager and real inference-server compatibility validation are not yet implemented.
 
 Known release gates:
 - The current target snapshot verifies the external application/window, not the destination application's internal editable composer. The user must focus the intended prompt field before activation. Composer-level accessibility detection and reliable focus restoration are not implemented.
 - Enigo insertion, overlay non-focus behavior, background microphone continuity, permissions, cancellation, and clipboard fallback still require real desktop runtime tests on Windows, macOS, and Linux. Linux Wayland is not a universal supported target.
-- Wake phrase detection, bundled local semantic prompt engineering, dedicated bundled TTS, configurable shortcut UI, and capability reporting are not yet implemented.
+- Wake phrase detection, bundled local semantic models/model management, dedicated bundled TTS, configurable shortcut UI, and capability reporting are not yet implemented. Optional semantic refinement requires the user to install and run a compatible local inference server and configure two distinct model IDs.
 - The local system speech voice is used for spoken prompts where available; users can disable it.
 - CI passing is necessary but does not replace real application-level runtime validation.
 

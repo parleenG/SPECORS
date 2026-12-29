@@ -74,6 +74,7 @@ fn validate_loopback_model_url(base_url: &str) -> Result<reqwest::Url, String> {
         || !loopback
         || url.username() != ""
         || url.password().is_some()
+        || !matches!(url.path(), "" | "/")
         || url.query().is_some()
         || url.fragment().is_some()
     {
@@ -113,7 +114,9 @@ fn local_model_chat(request: LocalModelChatRequest) -> Result<String, String> {
     if response.content_length().is_some_and(|size| size > MAX_LOCAL_MODEL_RESPONSE_BYTES as u64) {
         return Err("Local model response exceeded the allowed size.".into());
     }
-    let bytes = response.bytes()
+    let mut limited_response = response.take(MAX_LOCAL_MODEL_RESPONSE_BYTES as u64 + 1);
+    let mut bytes = Vec::new();
+    limited_response.read_to_end(&mut bytes)
         .map_err(|error| format!("Could not read local model response: {error}"))?;
     if bytes.len() > MAX_LOCAL_MODEL_RESPONSE_BYTES {
         return Err("Local model response exceeded the allowed size.".into());
@@ -496,7 +499,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod audio_spool_tests {
-    use super::{ensure_audio_spool_capacity, MAX_PENDING_AUDIO_BYTES};
+    use super::{ensure_audio_spool_capacity, validate_loopback_model_url, MAX_PENDING_AUDIO_BYTES};
 
     #[test]
     fn audio_spool_accepts_a_segment_that_fits_exactly_within_the_budget() {
@@ -514,5 +517,14 @@ mod audio_spool_tests {
     #[test]
     fn audio_spool_rejects_overflowing_pending_byte_counts() {
         assert!(ensure_audio_spool_capacity(u64::MAX, 1).is_err());
+    }
+
+    #[test]
+    fn semantic_model_endpoint_accepts_loopback_http_only() {
+        assert!(validate_loopback_model_url("http://127.0.0.1:1234").is_ok());
+        assert!(validate_loopback_model_url("http://localhost:1234/").is_ok());
+        assert!(validate_loopback_model_url("https://127.0.0.1:1234").is_err());
+        assert!(validate_loopback_model_url("http://example.com:1234").is_err());
+        assert!(validate_loopback_model_url("http://127.0.0.1:1234/v1").is_err());
     }
 }

@@ -30,10 +30,14 @@ Deliverables:
 - [x] Initial intent and requirement extraction.
 - [x] Initial ambiguity and contradiction detection.
 - [x] Structured prompt generation with source wording preserved.
-- [ ] Model-assisted technical wording refinement and semantic redundancy removal.
+- [x] Optional local two-pass semantic refinement bridge with source requirement provenance, distinct configured engineer/verifier model IDs, strict JSON validation, and deterministic fallback.
+- [ ] First-party local model installation, lifecycle management, and hardware-aware model selection.
+- [ ] Runtime validation against supported local inference servers and representative semantic models.
 - [x] Initial source-to-output fidelity validation and regression tests.
 - [x] Adversarial regression coverage for omitted, duplicated, unknown, and unsupported output requirements.
-- [ ] Semantic paraphrase verification and model-assisted technical wording refinement; exact-source provenance remains the only accepted refinement output until this is independently verifiable.
+- [x] Semantic-engine regression coverage for provenance completeness, verifier rejection, same-model configuration, non-loopback endpoint rejection, and deterministic fallback.
+- [x] Model-assisted paraphrase path is gated by a separate configured local verifier model; uncertain, malformed, incomplete, or rejected outputs fall back to source wording.
+- [ ] Independent benchmark evaluation of verifier false-acceptance, omission, contradiction, and scope-expansion rates. A second model pass is not a formal semantic proof.
 
 Exit criteria:
 - Evaluation demonstrates no silent scope expansion.
