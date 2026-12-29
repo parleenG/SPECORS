@@ -72,7 +72,10 @@ struct LocalModelChatRequest {
 fn validate_loopback_model_url(base_url: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(base_url.trim())
         .map_err(|_| "Enter a valid local model server URL.".to_string())?;
-    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]" | "::1"));
+    let loopback = matches!(
+        url.host_str(),
+        Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
+    );
     if url.scheme() != "http"
         || !loopback
         || url.username() != ""
@@ -87,8 +90,10 @@ fn validate_loopback_model_url(base_url: &str) -> Result<reqwest::Url, String> {
 }
 
 fn local_model_chat(request: LocalModelChatRequest) -> Result<String, String> {
-    if request.model.trim().is_empty() || request.model.len() > 200
-        || request.system.len() > 30_000 || request.user.len() > 80_000
+    if request.model.trim().is_empty()
+        || request.model.len() > 200
+        || request.system.len() > 30_000
+        || request.user.len() > 80_000
     {
         return Err("The local model request is empty or exceeds its safety limits.".into());
     }
@@ -114,19 +119,24 @@ fn local_model_chat(request: LocalModelChatRequest) -> Result<String, String> {
         .map_err(|error| format!("Local semantic model is unavailable. Start the configured local model server and try again: {error}"))?
         .error_for_status()
         .map_err(|error| format!("Local semantic model returned an error: {error}"))?;
-    if response.content_length().is_some_and(|size| size > MAX_LOCAL_MODEL_RESPONSE_BYTES as u64) {
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_LOCAL_MODEL_RESPONSE_BYTES as u64)
+    {
         return Err("Local model response exceeded the allowed size.".into());
     }
     let mut limited_response = response.take(MAX_LOCAL_MODEL_RESPONSE_BYTES as u64 + 1);
     let mut bytes = Vec::new();
-    limited_response.read_to_end(&mut bytes)
+    limited_response
+        .read_to_end(&mut bytes)
         .map_err(|error| format!("Could not read local model response: {error}"))?;
     if bytes.len() > MAX_LOCAL_MODEL_RESPONSE_BYTES {
         return Err("Local model response exceeded the allowed size.".into());
     }
     let payload: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| "Local model returned invalid JSON.".to_string())?;
-    let content = payload["choices"][0]["message"]["content"].as_str()
+    let content = payload["choices"][0]["message"]["content"]
+        .as_str()
         .ok_or_else(|| "Local model response did not contain a chat completion.".to_string())?;
     if content.trim().is_empty() || content.len() > MAX_LOCAL_MODEL_RESPONSE_BYTES {
         return Err("Local model returned an empty or oversized completion.".into());
@@ -457,7 +467,10 @@ fn show_overlay(app: &tauri::AppHandle) {
         let target = desktop_target::capture_active_target();
         let _ = overlay.set_focusable(false);
         let _ = overlay.set_always_on_top(true);
-        let _ = overlay.as_ref().window().move_window(Position::BottomCenter);
+        let _ = overlay
+            .as_ref()
+            .window()
+            .move_window(Position::BottomCenter);
         let _ = overlay.show();
         let _ = app.emit_to("overlay", "specors-overlay-open", target.clone());
         let _ = app.emit_to("main", "specors-activate", target);
@@ -522,7 +535,9 @@ pub fn run() {
 
 #[cfg(test)]
 mod audio_spool_tests {
-    use super::{ensure_audio_spool_capacity, validate_loopback_model_url, MAX_PENDING_AUDIO_BYTES};
+    use super::{
+        ensure_audio_spool_capacity, validate_loopback_model_url, MAX_PENDING_AUDIO_BYTES,
+    };
 
     #[test]
     fn audio_spool_accepts_a_segment_that_fits_exactly_within_the_budget() {
