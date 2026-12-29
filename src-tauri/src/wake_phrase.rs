@@ -1,6 +1,6 @@
 use bzip2::read::BzDecoder;
-use serde::Serialize;
 use sentencepiece_rs::SentencePieceProcessor;
+use serde::Serialize;
 use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig, OnlineStream};
 use std::{
     fs::{self, File},
