@@ -16,6 +16,18 @@ describe("VoiceDirector", () => {
       .toContain("into VS Code");
   });
 
+  it("asks to copy instead when no external target was captured", () => {
+    const director = new VoiceDirector();
+    const message = director.resolve({
+      type: "approval-requested",
+      destination: "Cursor",
+      targetAvailable: false,
+    });
+    expect(message).toContain("copy the prepared prompt instead");
+    expect(message).toContain("not yet");
+    expect(message).not.toContain("press Send");
+  });
+
   it("deduplicates an identical cue during the short cooldown", () => {
     const director = new VoiceDirector();
     expect(director.resolve({ type: "prompt-ready", needsClarification: false })).not.toBeNull();
