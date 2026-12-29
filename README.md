@@ -29,7 +29,7 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 - React + TypeScript
 - Vite
 - Rust
-- Tauri global-shortcut and clipboard-manager plugins
+- Tauri global-shortcut, clipboard-manager, and positioner plugins
 - Enigo native text input for Windows, macOS, and Linux/X11; Linux Wayland input remains experimental and is not enabled as a universal capability
 - whisper.cpp through whisper-rs for optional offline speech transcription
 
@@ -79,7 +79,7 @@ The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the ap
 
 ## Project status
 
-**Phase 2 — Intelligence: in progress.** Typed intent analysis and the first local speech-to-text slice are under development and require cross-platform CI validation. Phase 3 will add curated application detection and user-approved insertion.
+**Desktop handoff and voice foundation: in progress.** The branch includes a compact overlay, local voice capture, spoken approval, and a first native insertion path. Cross-platform CI and real desktop runtime validation remain mandatory; composer-level detection and semantic model-assisted rewriting are not yet implemented.
 
 ## Scope boundary
 
@@ -93,6 +93,6 @@ No open-source license has been selected. Until one is added, standard copyright
 See [SPECORS_PRODUCT_SPEC.md](./SPECORS_PRODUCT_SPEC.md) for the complete product contract, engineering workstreams, and acceptance criteria.
 
 
-The desktop activation shortcut now starts microphone capture automatically when the offline speech model is installed. A local 1.2-second low-energy pause detector triggers transcription and a spoken approval question. A second short capture transcribes the user's yes/no response; declining resumes listening. The current approval path copies the prompt because native insertion is not yet implemented.
+The desktop activation shortcut starts microphone capture automatically when the offline speech model is installed and microphone permission is granted. A local 1.2-second low-energy pause detector triggers transcription and a spoken approval question. A second short capture transcribes the user's yes/no response; declining resumes listening. Explicit approval allows native text insertion only when the captured external application/process/window identity still matches. The user must have the prompt composer selected before activation; composer-level focus is not verified.
 
 SPECORS can now provide optional spoken status feedback using an installed local system voice through the desktop webview speech engine. It does not download or call a cloud TTS provider. Voice feedback can be disabled in Preferences; availability depends on installed operating-system voices.
