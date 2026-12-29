@@ -1,7 +1,5 @@
-# sherpa-onnx ships Windows native libraries built with the static MSVC CRT (/MT).
-# whisper.cpp is compiled by whisper-rs-sys through CMake and otherwise defaults
-# to the dynamic CRT (/MD), which causes duplicate CRT symbols and LNK2038.
-# CMP0091 must be NEW because whisper.cpp's CMake minimum version predates it.
+# sherpa-onnx's bundled Windows archives use the static MSVC CRT (/MT).
+# whisper.cpp must use the same runtime. This toolchain file sets CMP0091
+# before whisper.cpp's legacy CMake project() call and selects /MT.
 [env]
-CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
-CMAKE_POLICY_DEFAULT_CMP0091 = "NEW"
+CMAKE_TOOLCHAIN_FILE = { value = "../cmake/static-msvc.toolchain.cmake", relative = true }
