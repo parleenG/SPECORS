@@ -265,3 +265,32 @@ h1 em { color: var(--teal); font-style: normal; }
   .speech-model-panel { align-items: flex-start; flex-direction: column; }
   .model-progress-wrap { width: 100%; flex-basis: auto; }
 }
+
+
+/* SPECORS local voice feedback controls */
+.voice-controls {
+  margin: 12px 0 16px;
+  padding: 14px;
+  border: 1px solid rgba(110,222,212,.16);
+  border-radius: 12px;
+  background: rgba(44,105,109,.08);
+}
+.voice-controls > select { margin-bottom: 4px; }
+.voice-range-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 13px 0 5px;
+  color: #b4cbcd;
+  font-size: 10px;
+}
+.voice-range-label output {
+  color: #8fe7df;
+  font: 10px var(--mono);
+}
+.voice-controls input[type="range"] {
+  width: 100%;
+  accent-color: #70d8ce;
+  cursor: pointer;
+}
+.voice-test-button { margin-top: 14px; }
