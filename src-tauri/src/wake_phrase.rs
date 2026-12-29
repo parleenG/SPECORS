@@ -413,7 +413,9 @@ mod tests {
 
     #[test]
     fn custom_hey_spec_keyword_initializes_against_the_pinned_model() {
-        let _guard = KWS_TEST_LOCK.lock().expect("KWS test lock should be available");
+        let _guard = KWS_TEST_LOCK
+            .lock()
+            .expect("KWS test lock should be available");
         let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else {
             return;
         };
