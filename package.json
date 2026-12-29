@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@llama-crab/tauri": "0.1.8",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.0.0",
     "react": "^19.0.0",
