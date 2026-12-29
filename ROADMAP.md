@@ -26,7 +26,7 @@ Phase 1 boundary:
 
 Deliverables:
 - [x] Local typed-input analysis pipeline.
-- [ ] Voice capture and transcription (implemented in PR #4; awaiting cross-platform CI and runtime verification).
+- [x] Local microphone capture, chunked Whisper transcription, and bounded audio buffering (cross-platform desktop runtime verification remains open).
 - [x] Initial intent and requirement extraction.
 - [x] Initial ambiguity and contradiction detection.
 - [x] Structured prompt generation with source wording preserved.
@@ -40,18 +40,20 @@ Exit criteria:
 - Ambiguous requests are clarified instead of guessed.
 
 ## Phase 3 — Integration
-**Status: Planned**
+**Status: In progress**
 
 Deliverables:
-- Curated application support list.
-- Application-specific target and composer detection.
-- Safe text insertion.
-- Visible target confirmation and failure handling.
-- User review before transfer and user-controlled submission.
+- [ ] Curated application support list and capability matrix.
+- [ ] Application-specific editable-composer detection and focus restoration.
+- [x] Initial Enigo text insertion adapter, gated by explicit approval and foreground application/process/window revalidation.
+- [x] Visible target confirmation and fail-closed handling when target identity is missing or changes.
+- [x] Prompt review before transfer; SPECORS never submits or presses Send.
+- [ ] Per-platform accessibility adapters and repeatable composer-level verification.
 
 Exit criteria:
-- Every supported target passes repeatable insertion tests.
-- Unsupported or uncertain targets fail safely.
+- Every explicitly supported target passes repeatable composer-focus and insertion tests.
+- Unsupported or uncertain targets fail safely and provide the manual copy fallback.
+- Windows, macOS, and Linux desktop runtime checks pass; Linux Wayland compatibility is documented separately.
 
 ## Phase 4 — Polish
 **Status: Planned**
