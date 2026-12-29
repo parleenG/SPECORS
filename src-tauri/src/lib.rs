@@ -59,6 +59,7 @@ fn speech_model_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 #[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct LocalModelChatRequest {
     base_url: String,
     model: String,
