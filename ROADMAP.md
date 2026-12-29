@@ -37,7 +37,8 @@ Deliverables:
 - [x] Adversarial regression coverage for omitted, duplicated, unknown, and unsupported output requirements.
 - [x] Semantic-engine regression coverage for provenance completeness, verifier rejection, same-model configuration, non-loopback endpoint rejection, and deterministic fallback.
 - [x] Model-assisted paraphrase path is gated by a separate configured local verifier model; uncertain, malformed, incomplete, or rejected outputs fall back to source wording.
-- [ ] Independent benchmark evaluation of verifier false-acceptance, omission, contradiction, and scope-expansion rates. A second model pass is not a formal semantic proof.
+- [x] Add a 17-case adversarial semantic-verification fixture corpus and harness covering faithful paraphrases, omissions, scope expansion, weakened constraints, removed exclusions, qualifier changes, contradictions, uncertainty, malformed verifier output, and a compromised-verifier false-acceptance case.
+- [ ] Run the corpus against actual supported local models with human-reviewed ground truth; synthetic fixtures do not establish model accuracy or production false-acceptance rates.
 
 Exit criteria:
 - Evaluation demonstrates no silent scope expansion.

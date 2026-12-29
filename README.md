@@ -33,7 +33,7 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 - Enigo native text input for Windows, macOS, and Linux/X11; Linux Wayland input remains experimental and is not enabled as a universal capability
 - whisper.cpp through whisper-rs for optional offline speech transcription
 
-See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries. For local semantic refinement setup and trust boundaries, see LOCAL_SEMANTIC_ENGINE.md.
+See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries. For local semantic refinement setup and trust boundaries, see LOCAL_SEMANTIC_ENGINE.md. The synthetic adversarial verifier policy corpus is documented in SEMANTIC_EVALUATION.md; it intentionally exposes that a compromised verifier can falsely approve an unsafe rewrite.
 
 ## Run the desktop prototype
 
