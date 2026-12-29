@@ -37,7 +37,7 @@ export class VoiceDirector {
           : "Your prompt is ready for review.";
       case "approval-requested":
         return cue.targetAvailable
-          ? `May I type the prepared prompt into the currently focused window in ${cue.destination}? Make sure its prompt box is selected. I will not press Send. Say yes, or say not yet to continue speaking.`
+          ? `May I type the prepared prompt into ${cue.destination}'s currently focused window? Make sure its prompt box is selected. I will not press Send. Say yes, or say not yet to continue speaking.`
           : "I could not identify an external target window. May I copy the prepared prompt instead? Say yes, or say not yet to continue speaking.";
       case "prompt-typed":
         return `Your prompt has been typed into ${cue.destination}. Please review it and press Send yourself.`;
