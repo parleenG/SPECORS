@@ -54,6 +54,8 @@ jobs:
           $toolchain = Join-Path $env:GITHUB_WORKSPACE "src-tauri\cmake\static-msvc.toolchain.cmake"
           if (-not (Test-Path $toolchain)) { throw "MSVC toolchain file not found: $toolchain" }
           "CMAKE_TOOLCHAIN_FILE=$toolchain" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CMAKE_POLICY_DEFAULT_CMP0091=NEW" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Set up Node
         uses: actions/setup-node@v4
