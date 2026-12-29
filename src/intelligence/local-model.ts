@@ -201,7 +201,7 @@ export async function generateLocalRefinementSuggestion(
     model: MODEL_ID,
     messages: [
       {
-        role: "developer",
+        role: "system",
         content: [
           "You are SPECORS, a conservative software-request wording editor.",
           "Improve expression only. Do not change the user's intention or scope.",
