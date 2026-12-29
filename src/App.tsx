@@ -149,6 +149,7 @@ export default function App() {
       .catch(() => { if (!disposed) setNotice("Model download progress is unavailable."); });
     void listen<TargetSnapshot | null>("specors-activate", (event) => {
       if (!disposed) {
+        voiceDirectorRef.current.reset();
         const sessionGeneration = ++sessionGenerationRef.current;
         activeTargetRef.current = event.payload;
         setActiveTarget(event.payload);
