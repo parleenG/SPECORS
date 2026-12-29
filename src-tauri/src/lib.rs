@@ -4,7 +4,7 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{atomic::{AtomicU64, Ordering}, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
@@ -24,6 +24,9 @@ const MAX_MODEL_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_AUDIO_SEGMENT_BYTES: usize = 2_000_000;
 const MAX_PENDING_AUDIO_BYTES: u64 = 4 * 1024 * 1024;
 static AUDIO_SPOOL_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+// Serialize quota checks and writes so concurrent capture callbacks cannot
+// race past the global pending-audio disk budget.
+static AUDIO_SPOOL_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,6 +159,9 @@ fn audio_spool_directory(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn write_spooled_audio_segment(app: &AppHandle, pcm_base64: String) -> Result<String, String> {
+    let _spool_guard = AUDIO_SPOOL_LOCK
+        .lock()
+        .map_err(|_| "The local audio cache is temporarily unavailable.")?;
     if pcm_base64.len() > MAX_AUDIO_SEGMENT_BYTES {
         return Err("Audio segment exceeds the local spool limit.".into());
     }
