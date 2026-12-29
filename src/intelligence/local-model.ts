@@ -93,7 +93,7 @@ function protectedTokens(text: string): string[] {
     .filter((token, index, values) => values.indexOf(token) === index);
 }
 
-function validateSuggestion(
+export function validateLocalRefinementSuggestion(
   analysis: IntentAnalysis,
   value: unknown
 ): LocalRefinementSentence[] {
@@ -239,7 +239,7 @@ export async function generateLocalRefinementSuggestion(
     throw new Error("The local model response was not valid structured data. The original wording has been kept.");
   }
 
-  const sentences = validateSuggestion(analysis, parsed);
+  const sentences = validateLocalRefinementSuggestion(analysis, parsed);
   return {
     prompt: formatSuggestion(analysis, sentences),
     sentences,
