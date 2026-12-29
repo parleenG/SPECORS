@@ -257,7 +257,8 @@ export default function App() {
         speakStatus("I need one clarification before this prompt is ready. Please review the overlay.");
       } else {
         setVoiceState("confirming");
-        const targetName = activeTarget?.appName || activeTarget?.appId || destination;
+        const target = activeTargetRef.current;
+        const targetName = target?.appName || target?.appId || destination;
         setNotice(`Prompt prepared. Active target: ${targetName}. Asking permission to use the copy fallback.`);
         askForApproval();
       }
