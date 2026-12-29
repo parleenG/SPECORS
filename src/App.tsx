@@ -231,6 +231,7 @@ export default function App() {
           setNotice(typeof error === "string" ? error : "Dedicated voice playback failed; using the installed local system voice.");
         }
       }
+      if (requestId !== nativeVoiceRequestRef.current || !voiceFeedbackEnabled) return;
       if (!("speechSynthesis" in window)) return;
       const localVoices = window.speechSynthesis.getVoices().filter((voice) => voice.localService);
       const selectedVoice = localVoices.find((voice) => voice.voiceURI === selectedVoiceURI);
