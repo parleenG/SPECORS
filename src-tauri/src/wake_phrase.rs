@@ -1,5 +1,6 @@
 use bzip2::read::BzDecoder;
 use serde::Serialize;
+use sentencepiece_rs::SentencePieceProcessor;
 use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig, OnlineStream};
 use std::{
     fs::{self, File},
@@ -57,6 +58,19 @@ fn required_model_paths(directory: &Path) -> Vec<PathBuf> {
         .iter()
         .map(|file| directory.join(file))
         .collect()
+}
+
+
+fn build_keyword_buffer(bpe_model: &Path) -> Result<String, String> {
+    let processor = SentencePieceProcessor::open(bpe_model)
+        .map_err(|error| format!("Could not load the wake phrase tokenizer: {error}"))?;
+    let pieces = processor
+        .encode(WAKE_KEYWORD)
+        .map_err(|error| format!("Could not tokenize the configured wake phrase: {error}"))?;
+    if pieces.is_empty() || pieces.iter().any(|piece| piece.is_empty() || piece == "<unk>") {
+        return Err("The configured wake phrase could not be represented by the model tokenizer.".into());
+    }
+    Ok(format!("{} @HEY_SPEC :2.0 #0.25\\n", pieces.join(" ")))
 }
 
 fn model_is_installed(directory: &Path) -> bool {
@@ -290,7 +304,7 @@ pub fn start_wake_phrase_spotter(
     );
     config.model_config.provider = Some("cpu".to_string());
     config.model_config.num_threads = 1;
-    config.keywords_buf = Some(KEYWORDS.to_string());
+    config.keywords_buf = Some(build_keyword_buffer(&directory.join(MODEL_FILES[4]))?);
     config.keywords_score = 2.0;
     config.keywords_threshold = 0.25;
 
@@ -348,7 +362,7 @@ pub fn stop_wake_phrase_spotter(state: State<'_, WakePhraseState>) -> Result<(),
 
 #[cfg(test)]
 mod tests {
-    use super::{sha256, KEYWORDS, MAX_FRAME_SAMPLES, MODEL_ARCHIVE_SHA256, WAKE_KEYWORD};
+    use super::{build_keyword_buffer, sha256, MAX_FRAME_SAMPLES, MODEL_ARCHIVE_SHA256, WAKE_KEYWORD};
     use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig, Wave};
 
     #[test]
@@ -367,7 +381,25 @@ mod tests {
     fn wake_keyword_is_exact_and_frame_limit_is_bounded() {
         assert_eq!(WAKE_KEYWORD, "HEY SPEC");
         assert_eq!(MAX_FRAME_SAMPLES, 8192);
-        assert!(KEYWORDS.contains("@HEY_SPEC"));
+    }
+
+
+    #[test]
+    fn custom_wake_phrase_is_tokenized_from_the_installed_model() {
+        let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else {
+            return;
+        };
+        let keywords = build_keyword_buffer(
+            &std::path::PathBuf::from(directory).join("bpe.model"),
+        )
+        .expect("the installed BPE model should tokenize HEY SPEC");
+        let (tokens, metadata) = keywords
+            .trim()
+            .split_once(" @HEY_SPEC ")
+            .expect("custom keyword metadata should follow the token sequence");
+        assert!(!tokens.trim().is_empty());
+        assert!(tokens.split_whitespace().all(|piece| !piece.is_empty()));
+        assert_eq!(metadata, ":2.0 #0.25");
     }
 
     #[test]
