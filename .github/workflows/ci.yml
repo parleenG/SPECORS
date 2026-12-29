@@ -64,13 +64,19 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
 
       - name: Typecheck
         run: npm run check
 
+      - name: Production frontend build
+        run: npm run build
+
       - name: Intelligence regression tests
         run: npm test
+
+      - name: Rust formatting check
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 
       - name: Native Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
