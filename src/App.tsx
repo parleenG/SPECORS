@@ -96,6 +96,7 @@ export default function App() {
   const captureRef = useRef<MicrophoneCapture | null>(null);
   const wakeCaptureRef = useRef<WakePhraseCapture | null>(null);
   const wakeStartInFlightRef = useRef(false);
+  const wakeStartGenerationRef = useRef(0);
   const wakePhraseEnabledRef = useRef(wakePhraseEnabled);
   const sessionGenerationRef = useRef(0);
   const transcriptionChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -359,6 +360,9 @@ export default function App() {
   }
 
   async function stopWakePhraseStandby() {
+    // Invalidate any startup currently waiting on native model or microphone
+    // initialization so expected cancellation is not treated as a device error.
+    wakeStartGenerationRef.current += 1;
     const capture = wakeCaptureRef.current;
     wakeCaptureRef.current = null;
     if (capture) await capture.dispose();
@@ -369,6 +373,7 @@ export default function App() {
   async function startWakePhraseStandby() {
     if (!isTauri() || !wakePhraseEnabledRef.current || wakeCaptureRef.current || wakeStartInFlightRef.current) return;
     wakeStartInFlightRef.current = true;
+    const startGeneration = ++wakeStartGenerationRef.current;
     stopVoicePlayback();
     if (voiceStateRef.current !== "idle" || captureRef.current) return;
     if (!wakePhraseModel.installed) {
@@ -382,7 +387,7 @@ export default function App() {
       await invoke("start_wake_phrase_spotter");
       // The preference or voice session may have changed while native model
       // initialization was in flight. Never open the standby microphone late.
-      if (!wakePhraseEnabledRef.current || voiceStateRef.current !== "idle" || captureRef.current) {
+      if (startGeneration !== wakeStartGenerationRef.current || !wakePhraseEnabledRef.current || voiceStateRef.current !== "idle" || captureRef.current) {
         await invoke("stop_wake_phrase_spotter").catch(() => undefined);
         return;
       }
@@ -407,7 +412,7 @@ export default function App() {
       });
       wakeCaptureRef.current = capture;
       await capture.start();
-      if (wakeCaptureRef.current !== capture || !wakePhraseEnabledRef.current) {
+      if (startGeneration !== wakeStartGenerationRef.current || wakeCaptureRef.current !== capture || !wakePhraseEnabledRef.current) {
         await capture.dispose();
         return;
       }
@@ -416,6 +421,10 @@ export default function App() {
     } catch (error) {
       await invoke("stop_wake_phrase_spotter").catch(() => undefined);
       wakeCaptureRef.current = null;
+      if (startGeneration !== wakeStartGenerationRef.current) {
+        setWakePhraseStatus("off");
+        return;
+      }
       wakePhraseEnabledRef.current = false;
       setWakePhraseEnabled(false);
       localStorage.setItem("specors-wake-phrase-enabled", "off");
