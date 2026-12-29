@@ -414,7 +414,7 @@ export default function App() {
       <header className="app-topbar" data-tauri-drag-region>
         <Brand />
         <div className="topbar-right">
-          <span className="build-label"><i /> DESKTOP PREVIEW</span>
+          <span className="build-label"><i /> DESKTOP COMPANION</span>
           <button className="icon-button" aria-label="Open preferences" onClick={() => setShowSettings(true)}><Icon name="settings" /></button>
         </div>
       </header>
@@ -454,7 +454,7 @@ export default function App() {
             <span className="destination-check">{destination === item.name && <Icon name="check" size={14}/>}</span>
           </button>)}
         </div>
-        <div className="setup-note"><Icon name="shield" size={15}/> This saves your preference only. App detection and insertion will be enabled in a later phase.</div>
+        <div className="setup-note"><Icon name="shield" size={15}/> Your preferred app is a hint only. SPECORS targets the external window captured at activation; it verifies the window, not the editor's internal prompt field.</div>
         <div className="setup-actions"><button className="text-button" onClick={() => setScreen("welcome")}>Back</button><button className="primary-button" onClick={finishSetup}>Open SPECORS <Icon name="arrow" size={17}/></button></div>
       </section>}
 
@@ -472,7 +472,7 @@ export default function App() {
               {voiceState === "idle" ? <><span className="pill-hint">Start speaking</span><Waveform variant="dots"/></> :
                 voiceState === "listening" ? <><span className="pill-hint accent-text">Listening to your idea</span><Waveform variant="bars"/></> :
                 voiceState === "thinking" ? <><span className="pill-hint accent-text">Transcribing locally</span><span className="thinking-dots"><i/><i/><i/></span></> :
-                voiceState === "confirming" ? <><span className="pill-hint accent-text">May I copy it for you?</span><Icon name="check" size={17}/></> :
+                voiceState === "confirming" ? <><span className="pill-hint accent-text">May I insert it for you?</span><Icon name="check" size={17}/></> :
                 <><span className="pill-hint accent-text">Transcript ready</span><Icon name="check" size={17}/></>}
             </div>
             <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "End capture and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
@@ -501,7 +501,7 @@ export default function App() {
           {preparedPrompt.analysis.clarifications.length > 0 ? <div className="clarification-list">
             <strong>One detail needs your attention</strong>
             {preparedPrompt.analysis.clarifications.map((item) => <p key={item.id}>{item.message}</p>)}
-            <small>SPECORS will not guess or expand your request. Edit your wording above to resolve this before copying.</small>
+            <small>SPECORS will not guess or expand your request. Edit your wording above to resolve this before handoff.</small>
           </div> : <pre className="prepared-prompt">{preparedPrompt.prompt}</pre>}
           <div className="input-panel-bottom">
             <span><Icon name="shield" size={14}/> Source wording retained · local processing only</span>
@@ -524,7 +524,7 @@ export default function App() {
         </section>
       </div>}
 
-      <footer className="global-footer"><span>SPECORS <b>·</b> DESKTOP FOUNDATION</span><span>BUILT AROUND YOUR INTENTION</span></footer>
+      <footer className="global-footer"><span>SPECORS <b>·</b> VOICE-TO-PROMPT COMPANION</span><span>BUILT AROUND YOUR INTENTION</span></footer>
     </main>
   );
 }
