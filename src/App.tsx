@@ -366,6 +366,7 @@ export default function App() {
       return;
     }
     const result = preparePrompt(draft);
+    preparedPromptRef.current = result;
     setPreparedPrompt(result);
     const needsClarification = result.analysis.clarifications.length > 0;
     setNotice(needsClarification ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
@@ -373,13 +374,14 @@ export default function App() {
   }
 
   async function copyRequest() {
-    if (!preparedPrompt || !preparedPrompt.fidelity.passed || !preparedPrompt.analysis.isActionable) {
+    const prompt = preparedPromptRef.current;
+    if (!prompt || !prompt.fidelity.passed || !prompt.analysis.isActionable) {
       setNotice("Prepare a clear request and resolve its clarifications before copying.");
       return;
     }
     try {
-      if (isTauri()) await writeText(preparedPrompt.prompt);
-      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(preparedPrompt.prompt);
+      if (isTauri()) await writeText(prompt.prompt);
+      else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(prompt.prompt);
       else throw new Error("Clipboard unavailable");
       setNotice("Prepared prompt copied. Review it in your coding app before submitting.");
       speakStatus("Your prompt has been copied. Paste it into your coding app, review it, then press send when ready.");
