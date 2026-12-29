@@ -103,19 +103,78 @@ fn install_model(directory: &Path) -> Result<(), String> {
     let wanted = MODEL_FILES;
     let mut extracted = 0usize;
     let entries = archive.entries().map_err(|error| format!("Invalid wake model archive: {error}"))?;
+    let mut seen = std::collections::HashSet::new();
+    let mut total_extracted = 0u64;
+    const MAX_TOTAL_EXTRACTED_BYTES: u64 = 10 * 1024 * 1024;
+    const MAX_ONNX_BYTES: u64 = 8 * 1024 * 1024;
+    const MAX_BPE_BYTES: u64 = 1024 * 1024;
+    const MAX_TOKENS_BYTES: u64 = 64 * 1024;
+
     for entry in entries {
         let mut entry = entry.map_err(|error| format!("Could not read wake model archive entry: {error}"))?;
         let path = entry.path().map_err(|error| format!("Invalid wake model path: {error}"))?;
-        let Some(name) = path.file_name().and_then(|name| name.to_str()).map(str::to_owned) else { continue };
-        if !wanted.contains(&name.as_str()) { continue; }
+        let components: Vec<_> = path.components().collect();
+        if components.len() != 2 {
+            continue;
+        }
+        let (std::path::Component::Normal(root), std::path::Component::Normal(file)) =
+            (components[0], components[1]) else { continue };
+        if root != MODEL_DIRECTORY {
+            continue;
+        }
+        let Some(name) = file.to_str().map(str::to_owned) else { continue };
+        if !wanted.contains(&name.as_str()) {
+            continue;
+        }
         drop(path);
+
+        // Only regular files under the exact expected archive root are accepted.
+        // This rejects symlinks, hardlinks, devices, path traversal and nested paths.
+        if !entry.header().entry_type().is_file() {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(format!("Wake model entry {name} is not a regular file."));
+        }
+        if !seen.insert(name.clone()) {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(format!("Wake model archive contains duplicate file {name}."));
+        }
+
+        let declared_size = entry.header().entry_size()
+            .map_err(|error| format!("Invalid size for wake model file {name}: {error}"))?;
+        let file_limit = if name.ends_with(".onnx") {
+            MAX_ONNX_BYTES
+        } else if name == "bpe.model" {
+            MAX_BPE_BYTES
+        } else {
+            MAX_TOKENS_BYTES
+        };
+        if declared_size == 0 || declared_size > file_limit
+            || total_extracted.saturating_add(declared_size) > MAX_TOTAL_EXTRACTED_BYTES
+        {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(format!("Wake model file {name} exceeds its extraction size limit."));
+        }
+
         let destination = staging.join(&name);
-        let mut output = File::create(&destination)
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&destination)
             .map_err(|error| format!("Could not create model file {name}: {error}"))?;
-        std::io::copy(&mut entry, &mut output)
+        let mut bounded_entry = (&mut entry).take(declared_size + 1);
+        let copied = std::io::copy(&mut bounded_entry, &mut output)
             .map_err(|error| format!("Could not extract model file {name}: {error}"))?;
+        if copied != declared_size {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(format!("Wake model file {name} did not match its declared archive size."));
+        }
         output.flush().map_err(|error| format!("Could not flush model file {name}: {error}"))?;
+        total_extracted += copied;
         extracted += 1;
+    }
+    if seen.len() != MODEL_FILES.len() {
+        let _ = fs::remove_dir_all(&staging);
+        return Err("The wake model archive is missing one or more required files.".into());
     }
     if extracted != MODEL_FILES.len() || !model_is_installed(&staging) {
         let _ = fs::remove_dir_all(&staging);
