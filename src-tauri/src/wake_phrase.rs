@@ -402,5 +402,4 @@ mod tests {
         assert!(tokens.split_whitespace().all(|piece| !piece.is_empty()));
         assert_eq!(metadata, ":2.0 #0.25");
     }
-
 }
