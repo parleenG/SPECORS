@@ -1,6 +1,6 @@
 # sherpa-onnx's bundled Windows native archives are built with /MT.
-# whisper.cpp's older CMake project predates CMP0091 and otherwise defaults
-# to /MD. Set the policy before project() and force the same CRT for every
-# configuration so the two native dependencies can be linked safely.
-set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+# whisper.cpp must use the same runtime. Apply CMP0091 before the CMake project
+# initializes its language toolchains, then force the CRT selection for every
+# configuration (including Cargo's debug test build).
+cmake_policy(SET CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded" CACHE STRING "MSVC runtime" FORCE)
