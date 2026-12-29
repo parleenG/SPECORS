@@ -28,6 +28,14 @@ static AUDIO_SPOOL_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 // race past the global pending-audio disk budget.
 static AUDIO_SPOOL_LOCK: Mutex<()> = Mutex::new(());
 
+fn ensure_audio_spool_capacity(pending_bytes: u64, incoming_bytes: usize) -> Result<(), &'static str> {
+    let incoming_bytes = u64::try_from(incoming_bytes).unwrap_or(u64::MAX);
+    if pending_bytes.saturating_add(incoming_bytes) > MAX_PENDING_AUDIO_BYTES {
+        return Err("Local transcription is behind. Capture has been paused to protect memory and disk space; try again after processing catches up.");
+    }
+    Ok(())
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SpeechModelStatus {
@@ -187,9 +195,7 @@ fn write_spooled_audio_segment(app: &AppHandle, pcm_base64: String) -> Result<St
             );
         }
     }
-    if pending_bytes.saturating_add(bytes.len() as u64) > MAX_PENDING_AUDIO_BYTES {
-        return Err("Local transcription is behind. Capture has been paused to protect memory and disk space; try again after processing catches up.".into());
-    }
+    ensure_audio_spool_capacity(pending_bytes, bytes.len()).map_err(str::to_owned)?;
 
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -365,4 +371,25 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running SPECORS");
+}
+
+
+#[cfg(test)]
+mod audio_spool_tests {
+    use super::{ensure_audio_spool_capacity, MAX_PENDING_AUDIO_BYTES};
+
+    #[test]
+    fn audio_spool_accepts_a_segment_that_fits_exactly_within_the_budget() {
+        assert_eq!(ensure_audio_spool_capacity(MAX_PENDING_AUDIO_BYTES - 1024, 1024), Ok(()));
+    }
+
+    #[test]
+    fn audio_spool_rejects_a_segment_that_exceeds_the_budget() {
+        assert!(ensure_audio_spool_capacity(MAX_PENDING_AUDIO_BYTES, 1).is_err());
+    }
+
+    #[test]
+    fn audio_spool_rejects_overflowing_pending_byte_counts() {
+        assert!(ensure_audio_spool_capacity(u64::MAX, 1).is_err());
+    }
 }
