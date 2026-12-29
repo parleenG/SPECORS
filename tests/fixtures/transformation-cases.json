@@ -1,0 +1,102 @@
+[
+  {
+    "id": 1,
+    "category": "CRUD feature",
+    "input": "make me a simple page where i can add projects and edit them later, and delete them too. don't make it complicated."
+  },
+  {
+    "id": 2,
+    "category": "Debugging",
+    "input": "login is randomly failing for some people, look into it and fix the actual issue not just hide the error."
+  },
+  {
+    "id": 3,
+    "category": "UI request",
+    "input": "make the settings screen less messy, its hard to find stuff, but keep all the settings that are already there."
+  },
+  {
+    "id": 4,
+    "category": "Dashboard",
+    "input": "i need a dashboard with analytics for my app."
+  },
+  {
+    "id": 5,
+    "category": "API integration",
+    "input": "connect the app to stripe so payments work, we already have the stripe account."
+  },
+  {
+    "id": 6,
+    "category": "Responsive behavior",
+    "input": "this page looks okay on laptop but breaks on phone. fix mobile without messing up desktop."
+  },
+  {
+    "id": 7,
+    "category": "Performance",
+    "input": "the app feels slow when opening the big list, make it faster but don't change what it does."
+  },
+  {
+    "id": 8,
+    "category": "Testing",
+    "input": "add tests around the checkout because we keep breaking it. don't rewrite checkout itself."
+  },
+  {
+    "id": 9,
+    "category": "Refactoring",
+    "input": "clean up this file its become a mess, but no behavior changes please."
+  },
+  {
+    "id": 10,
+    "category": "Search",
+    "input": "add search to the users list. it should find people by name or email."
+  },
+  {
+    "id": 11,
+    "category": "File upload",
+    "input": "let people upload profile pics, and show the picture after they upload it."
+  },
+  {
+    "id": 12,
+    "category": "Database migration",
+    "input": "we need to rename the customer field to client in the db but existing data can't get lost."
+  },
+  {
+    "id": 13,
+    "category": "Logging",
+    "input": "add better logs for failed jobs so we can understand why they fail. don't log secrets."
+  },
+  {
+    "id": 14,
+    "category": "Third-party integration",
+    "input": "when a new order comes in send it to our warehouse system. we haven't decided how the warehouse api works yet."
+  },
+  {
+    "id": 15,
+    "category": "Accessibility",
+    "input": "keyboard users can't use the modal properly, make it work without a mouse."
+  },
+  {
+    "id": 16,
+    "category": "Documentation",
+    "input": "write docs for the setup process because new devs keep getting stuck. don't change the setup scripts."
+  },
+  {
+    "id": 17,
+    "category": "Automation",
+    "input": "every night check if the report is ready and tell me when it is. don't generate the report, another system does that."
+  },
+  {
+    "id": 18,
+    "category": "Multi-step feature",
+    "input": "user should be able to save a draft, come back later, and publish it when ready. drafts shouldn't be public."
+  },
+  {
+    "id": 19,
+    "category": "Uncertain bug cause",
+    "input": "sometimes the export downloads an empty file. maybe its the date filter but i'm not sure. can you fix it."
+  },
+  {
+    "id": 20,
+    "category": "Broad architecture request",
+    "input": "our backend is getting hard to maintain, split it into services or something, but don't make it more expensive to run."
+  }
+]\n
