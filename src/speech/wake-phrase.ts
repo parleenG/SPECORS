@@ -60,7 +60,16 @@ export class WakePhraseCapture {
       }
       this.stream = stream;
 
-      const context = new AudioContext({ latencyHint: "interactive" });
+      let context: AudioContext;
+      try {
+        // Prefer the KWS native rate so the browser can perform its own
+        // device-to-context conversion when the platform supports it.
+        context = new AudioContext({ sampleRate: 16_000, latencyHint: "interactive" });
+      } catch {
+        // Some desktop audio backends reject 16 kHz contexts. The streaming
+        // resampler below handles the actual rate reported by the fallback.
+        context = new AudioContext({ latencyHint: "interactive" });
+      }
       this.context = context;
       this.resampler = new StreamingFloat32Resampler(context.sampleRate);
       await context.audioWorklet.addModule(wakePhraseWorkletUrl);
