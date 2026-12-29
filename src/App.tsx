@@ -126,6 +126,9 @@ export default function App() {
         const sessionGeneration = ++sessionGenerationRef.current;
         activeTargetRef.current = event.payload;
         setActiveTarget(event.payload);
+        setRefinementSuggestion(null);
+        setSelectedRefinement(null);
+        selectedRefinementRef.current = null;
         setScreen("home");
         window.setTimeout(() => {
           if (sessionGenerationRef.current === sessionGeneration) void startCapture();
@@ -140,6 +143,9 @@ export default function App() {
       captureRef.current = null;
       window.speechSynthesis?.cancel();
       captureModeRef.current = "request";
+      setRefinementSuggestion(null);
+      setSelectedRefinement(null);
+      selectedRefinementRef.current = null;
       voiceStateRef.current = "idle";
       setVoiceState("idle");
       setNotice("Session dismissed. Your draft is preserved.");
@@ -252,6 +258,9 @@ export default function App() {
           }
         } else if (approval === "decline") {
           captureModeRef.current = "request";
+          setRefinementSuggestion(null);
+          setSelectedRefinement(null);
+          selectedRefinementRef.current = null;
           const additionalSpeech = stripApprovalControlPhrase(transcript);
           if (additionalSpeech) {
             const combinedDraft = [draftRef.current.trim(), additionalSpeech].filter(Boolean).join(" ");
@@ -263,6 +272,9 @@ export default function App() {
           setNotice("Of course. Keep speaking whenever you're ready.");
           void startCapture();
         } else {
+          setRefinementSuggestion(null);
+          setSelectedRefinement(null);
+          selectedRefinementRef.current = null;
           const combinedDraft = [draftRef.current.trim(), transcript].filter(Boolean).join(" ");
           draftRef.current = combinedDraft;
           setDraft(combinedDraft);
@@ -357,6 +369,9 @@ export default function App() {
       return;
     }
     setIsRefiningLocally(true);
+    setRefinementSuggestion(null);
+    setSelectedRefinement(null);
+    selectedRefinementRef.current = null;
     setNotice("Loading the local model and preparing a wording-only suggestion…");
     try {
       const suggestion = await generateLocalRefinementSuggestion(prompt.analysis, semanticModelRef.current.modelPath);
@@ -605,7 +620,7 @@ export default function App() {
         </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
-          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); setRefinementSuggestion(null); setSelectedRefinement(null); selectedRefinementRef.current = null; }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
           <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={prepareDraft} disabled={!draft.trim()}>Prepare prompt <Icon name="arrow" size={15}/></button></div>
         </div>
         {preparedPrompt && <section className="input-panel prompt-review" aria-live="polite">
@@ -646,7 +661,7 @@ export default function App() {
           <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
           <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; pauses never end the session.</small></span><span className="setting-state">ACTIVE</span></div>
-          <div className="setting-row"><span><b>Prompt engineering</b><small>Current engine is deterministic; local semantic model is still pending.</small></span><span className="setting-state muted">IN PROGRESS</span></div>
+          <div className="setting-row"><span><b>Prompt engineering</b><small>Local model suggestions are optional and must be reviewed before handoff.</small></span><span className="setting-state">LOCAL</span></div>
           <button className="primary-button modal-done" onClick={() => setShowSettings(false)}>Done <Icon name="check" size={16}/></button>
         </section>
       </div>}
