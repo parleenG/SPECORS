@@ -57,16 +57,17 @@ fn speech_model_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-fn speech_model_status(app: AppHandle) -> Result<SpeechModelStatus, String> {
+async fn speech_model_status(app: AppHandle) -> Result<SpeechModelStatus, String> {
     let path = speech_model_path(&app)?;
-    let metadata = fs::metadata(&path).ok();
-    let size_bytes = metadata.map(|item| item.len());
-    let installed = size_bytes.is_some_and(|size| size > 50 * 1024 * 1024)
-        && verify_model_file(&path);
-    Ok(SpeechModelStatus {
-        installed,
-        size_bytes,
+    tauri::async_runtime::spawn_blocking(move || {
+        let metadata = fs::metadata(&path).ok();
+        let size_bytes = metadata.map(|item| item.len());
+        let installed = size_bytes.is_some_and(|size| size > 50 * 1024 * 1024)
+            && verify_model_file(&path);
+        Ok(SpeechModelStatus { installed, size_bytes })
     })
+    .await
+    .map_err(|error| format!("Speech model status task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -189,17 +190,21 @@ fn verify_semantic_model_file(path: &PathBuf) -> bool {
 }
 
 #[tauri::command]
-fn semantic_model_status(app: AppHandle) -> Result<SemanticModelStatus, String> {
+async fn semantic_model_status(app: AppHandle) -> Result<SemanticModelStatus, String> {
     let path = semantic_model_path(&app)?;
-    let metadata = fs::metadata(&path).ok();
-    let size_bytes = metadata.map(|item| item.len());
-    let installed = size_bytes.is_some_and(|size| size > 1_000_000_000)
-        && verify_semantic_model_file(&path);
-    Ok(SemanticModelStatus {
-        installed,
-        size_bytes,
-        model_path: path.to_string_lossy().into_owned(),
+    tauri::async_runtime::spawn_blocking(move || {
+        let metadata = fs::metadata(&path).ok();
+        let size_bytes = metadata.map(|item| item.len());
+        let installed = size_bytes.is_some_and(|size| size > 1_000_000_000)
+            && verify_semantic_model_file(&path);
+        Ok(SemanticModelStatus {
+            installed,
+            size_bytes,
+            model_path: path.to_string_lossy().into_owned(),
+        })
     })
+    .await
+    .map_err(|error| format!("Semantic model status task failed: {error}"))?
 }
 
 #[tauri::command]
