@@ -166,10 +166,7 @@ export default function App() {
       sessionGenerationRef.current += 1;
       captureRef.current?.dispose();
       captureRef.current = null;
-      window.speechSynthesis?.cancel();
-      nativeVoiceAudioRef.current?.pause();
-      nativeVoiceAudioRef.current = null;
-      nativeVoiceRequestRef.current += 1;
+      stopVoicePlayback();
       captureModeRef.current = "request";
       voiceStateRef.current = "idle";
       setVoiceState("idle");
@@ -748,7 +745,7 @@ export default function App() {
           <div className="modal-heading"><div><div className="setup-kicker">YOUR WORKSPACE</div><h2 id="settings-title">Preferences</h2></div><button className="icon-button" aria-label="Close preferences" onClick={() => setShowSettings(false)}><Icon name="close"/></button></div>
           <label className="setting-label" htmlFor="preferred-app">Preferred coding app</label>
           <select id="preferred-app" value={destination} onChange={(event) => setDestination(event.target.value as Destination)}>{destinations.map((d) => <option key={d.name}>{d.name}</option>)}</select>
-          <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) { window.speechSynthesis?.cancel(); nativeVoiceRequestRef.current += 1; nativeVoiceAudioRef.current?.pause(); nativeVoiceAudioRef.current = null; } }} /></label>
+          <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) stopVoicePlayback() }} /></label>
           <div className="voice-controls">
             <div className="setting-row"><span><b>Dedicated SPECORS voice</b><small>{voiceEngine.installed ? "Kokoro offline engine · George · generated on this device" : "Native Kokoro engine is wired in; its model assets are not installed yet."}</small></span><span className={voiceEngine.installed ? "setting-state setting-state-active" : "setting-state"}>{voiceEngine.installed ? "READY" : "NOT INSTALLED"}</span></div>
             {!voiceEngine.installed && <div className="wake-model-install"><span>One-time official model download · approximately 320 MB · verified before activation</span><button className="model-download-button" onClick={installDedicatedVoiceModel} disabled={isInstallingVoiceModel}>{isInstallingVoiceModel ? "Installing…" : "Install George voice"}</button></div>}
