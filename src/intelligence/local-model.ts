@@ -88,8 +88,8 @@ function protectedTokens(text: string): string[] {
     /\b[A-Z]{2,}\b/g,
     /\b[A-Za-z0-9_-]+\.(?:ts|tsx|js|jsx|rs|py|json|yaml|yml|md|css|html)\b/gi
   ];
-  const firstWord = text.trim().match(/^\\p{L}[\\p{L}\\p{N}]*/u)?.[0]?.toLocaleLowerCase();
-  const capitalizedTerms = (text.match(/\\b[A-Z][A-Za-z0-9]+\\b/g) ?? [])
+  const firstWord = text.trim().match(/^[A-Za-z][A-Za-z0-9]*/)?.[0]?.toLocaleLowerCase();
+  const capitalizedTerms = (text.match(/\b[A-Z][A-Za-z0-9]+\b/g) ?? [])
     .filter((token) => token.toLocaleLowerCase() !== firstWord);
   return [
     ...patterns.flatMap((pattern) => text.match(pattern) ?? []),
