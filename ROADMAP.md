@@ -48,9 +48,15 @@ Exit criteria:
 ## Phase 3 — Integration
 **Status: In progress**
 
-Wake phrase discovery:
-- [x] Select a candidate local keyword-spotting architecture and document lifecycle, privacy, false-activation, licensing, and cross-platform validation gates in WAKE_PHRASE_DESIGN.md.
-- [ ] Build and benchmark a minimal native keyword-spotting spike before integrating a dependency or enabling standby microphone capture.
+Wake phrase:
+- [x] Integrate an opt-in native sherpa-onnx keyword-spotting prototype; standby remains off by default.
+- [x] Add a local model installer and native spotter lifecycle commands.
+- [x] Replace deprecated ScriptProcessor capture with a bounded AudioWorklet pipeline and resample microphone frames to the native 16 kHz input rate.
+- [x] Add bounded sequential frame delivery, microphone-track termination handling, and fail-closed cleanup.
+- [ ] Prove the custom "Hey Spec" BPE keyword encoding with actual positive and negative audio fixtures.
+- [ ] Measure false activations, missed detections, CPU, memory, and package-size impact.
+- [ ] Complete model licensing/provenance review and cross-platform packaged runtime tests.
+- [ ] Keep wake mode off by default until the validation gates in WAKE_PHRASE_DESIGN.md pass.
 
 Deliverables:
 - [ ] Curated application support list and capability matrix.
