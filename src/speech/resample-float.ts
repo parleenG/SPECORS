@@ -57,6 +57,21 @@ export class StreamingFloat32Resampler {
 
 /** Stateless helper retained for isolated blocks and deterministic unit tests. */
 export function resampleFloat32To16k(input: Float32Array, sourceRate: number): Float32Array {
-  const resampler = new StreamingFloat32Resampler(sourceRate);
-  return resampler.process(input);
+  if (!Number.isFinite(sourceRate) || sourceRate <= 0) {
+    throw new Error("The microphone returned an invalid sample rate.");
+  }
+  if (input.length === 0) return new Float32Array();
+  const outputLength = Math.max(1, Math.floor(input.length * TARGET_SAMPLE_RATE / sourceRate));
+  const output = new Float32Array(outputLength);
+  const ratio = sourceRate / TARGET_SAMPLE_RATE;
+  for (let index = 0; index < outputLength; index += 1) {
+    const position = index * ratio;
+    const leftIndex = Math.min(Math.floor(position), input.length - 1);
+    const rightIndex = Math.min(leftIndex + 1, input.length - 1);
+    const fraction = position - Math.floor(position);
+    const left = finiteSample(input[leftIndex]);
+    const right = finiteSample(input[rightIndex]);
+    output[index] = finiteSample(left * (1 - fraction) + right * fraction);
+  }
+  return output;
 }
