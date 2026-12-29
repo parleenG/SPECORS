@@ -59,15 +59,20 @@ fn required_model_paths(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-
 fn build_keyword_buffer(bpe_model: &Path) -> Result<String, String> {
     let processor = SentencePieceProcessor::open(bpe_model)
         .map_err(|error| format!("Could not load the wake phrase tokenizer: {error}"))?;
     let pieces = processor
         .encode(WAKE_KEYWORD)
         .map_err(|error| format!("Could not tokenize the configured wake phrase: {error}"))?;
-    if pieces.is_empty() || pieces.iter().any(|piece| piece.is_empty() || piece == "<unk>") {
-        return Err("The configured wake phrase could not be represented by the model tokenizer.".into());
+    if pieces.is_empty()
+        || pieces
+            .iter()
+            .any(|piece| piece.is_empty() || piece == "<unk>")
+    {
+        return Err(
+            "The configured wake phrase could not be represented by the model tokenizer.".into(),
+        );
     }
     Ok(format!("{} @HEY_SPEC :2.0 #0.25\n", pieces.join(" ")))
 }
@@ -361,7 +366,9 @@ pub fn stop_wake_phrase_spotter(state: State<'_, WakePhraseState>) -> Result<(),
 
 #[cfg(test)]
 mod tests {
-    use super::{build_keyword_buffer, sha256, MAX_FRAME_SAMPLES, MODEL_ARCHIVE_SHA256, WAKE_KEYWORD};
+    use super::{
+        build_keyword_buffer, sha256, MAX_FRAME_SAMPLES, MODEL_ARCHIVE_SHA256, WAKE_KEYWORD,
+    };
     use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig, Wave};
 
     #[test]
@@ -382,16 +389,13 @@ mod tests {
         assert_eq!(MAX_FRAME_SAMPLES, 8192);
     }
 
-
     #[test]
     fn custom_wake_phrase_is_tokenized_from_the_installed_model() {
         let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else {
             return;
         };
-        let keywords = build_keyword_buffer(
-            &std::path::PathBuf::from(directory).join("bpe.model"),
-        )
-        .expect("the installed BPE model should tokenize HEY SPEC");
+        let keywords = build_keyword_buffer(&std::path::PathBuf::from(directory).join("bpe.model"))
+            .expect("the installed BPE model should tokenize HEY SPEC");
         let (tokens, metadata) = keywords
             .trim()
             .split_once(" @HEY_SPEC ")
