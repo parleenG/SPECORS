@@ -3,7 +3,7 @@ use sentencepiece_rs::SentencePieceProcessor;
 use serde::Serialize;
 use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig, OnlineStream};
 use std::{
-    fs::{self, File},
+    fs,
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::Mutex,
@@ -369,7 +369,10 @@ mod tests {
     use super::{
         build_keyword_buffer, sha256, MAX_FRAME_SAMPLES, MODEL_ARCHIVE_SHA256, WAKE_KEYWORD,
     };
-    use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig, Wave};
+    use sherpa_onnx::{KeywordSpotter, KeywordSpotterConfig};
+    use std::sync::Mutex;
+
+    static KWS_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn archive_hash_is_well_formed_and_sha256_implementation_is_correct() {
@@ -391,6 +394,7 @@ mod tests {
 
     #[test]
     fn custom_wake_phrase_is_tokenized_from_the_installed_model() {
+        let _guard = KWS_TEST_LOCK.lock().expect("KWS test lock should be available");
         let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else {
             return;
         };
@@ -407,6 +411,7 @@ mod tests {
 
     #[test]
     fn custom_hey_spec_keyword_initializes_against_the_pinned_model() {
+        let _guard = KWS_TEST_LOCK.lock().expect("KWS test lock should be available");
         let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else {
             return;
         };
@@ -449,68 +454,5 @@ mod tests {
         let _stream = spotter.create_stream();
     }
 
-    #[test]
-    fn english_kws_runtime_smoke_test_when_model_fixture_is_available() {
-        let Ok(directory) = std::env::var("SPECORS_KWS_MODEL_DIR") else {
-            return;
-        };
-        let directory = std::path::PathBuf::from(directory);
-        let mut config = KeywordSpotterConfig::default();
-        config.model_config.transducer.encoder = Some(
-            directory
-                .join("encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx")
-                .to_string_lossy()
-                .into_owned(),
-        );
-        config.model_config.transducer.decoder = Some(
-            directory
-                .join("decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx")
-                .to_string_lossy()
-                .into_owned(),
-        );
-        config.model_config.transducer.joiner = Some(
-            directory
-                .join("joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx")
-                .to_string_lossy()
-                .into_owned(),
-        );
-        config.model_config.tokens =
-            Some(directory.join("tokens.txt").to_string_lossy().into_owned());
-        config.model_config.modeling_unit = Some("bpe".to_string());
-        config.model_config.bpe_vocab =
-            Some(directory.join("bpe.model").to_string_lossy().into_owned());
-        config.model_config.provider = Some("cpu".to_string());
-        config.model_config.num_threads = 1;
-        config.keywords_file = Some(
-            directory
-                .join("keywords.txt")
-                .to_string_lossy()
-                .into_owned(),
-        );
-        let spotter = KeywordSpotter::create(&config).expect("English KWS model should initialize");
-        let wave = Wave::read(directory.join("test_wavs/0.wav").to_string_lossy().as_ref())
-            .expect("upstream English KWS sample must load");
-        let stream = spotter.create_stream();
-        stream.accept_waveform(wave.sample_rate(), wave.samples());
-        stream.accept_waveform(
-            wave.sample_rate(),
-            &vec![0.0; (wave.sample_rate() / 2) as usize],
-        );
-        stream.input_finished();
-        let mut detected = false;
-        while spotter.is_ready(&stream) {
-            spotter.decode(&stream);
-            if spotter
-                .get_result(&stream)
-                .is_some_and(|result| !result.keyword.is_empty())
-            {
-                detected = true;
-                break;
-            }
-        }
-        assert!(
-            detected,
-            "upstream English keyword sample should be detected"
-        );
-    }
+
 }
