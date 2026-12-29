@@ -64,4 +64,7 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: "10.15"
           CMAKE_OSX_DEPLOYMENT_TARGET: "10.15"
+          CARGO_BUILD_JOBS: "2"
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+          NUM_JOBS: "2"
         run: npm run tauri -- build
