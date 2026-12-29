@@ -26,6 +26,7 @@ const AUDIO_SAMPLE_RATE: usize = 16_000;
 const MAX_MODEL_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_AUDIO_SEGMENT_BYTES: usize = 2_000_000;
 const MAX_PENDING_AUDIO_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_LOCAL_MODEL_RESPONSE_BYTES: usize = 1_000_000;
 static AUDIO_SPOOL_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 // Serialize quota checks and writes so concurrent capture callbacks cannot
 // race past the global pending-audio disk budget.
@@ -55,6 +56,83 @@ fn speech_model_path(app: &AppHandle) -> Result<PathBuf, String> {
         .app_data_dir()
         .map_err(|error| format!("Could not locate app data directory: {error}"))?;
     Ok(directory.join("models").join("ggml-tiny.bin"))
+}
+
+#[derive(serde::Deserialize)]
+struct LocalModelChatRequest {
+    base_url: String,
+    model: String,
+    system: String,
+    user: String,
+}
+
+fn validate_loopback_model_url(base_url: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(base_url.trim())
+        .map_err(|_| "Enter a valid local model server URL.".to_string())?;
+    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]" | "::1"));
+    if url.scheme() != "http"
+        || !loopback
+        || url.username() != ""
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("For privacy, the semantic model endpoint must be an HTTP loopback address (localhost or 127.0.0.1).".into());
+    }
+    Ok(url)
+}
+
+fn local_model_chat(request: LocalModelChatRequest) -> Result<String, String> {
+    if request.model.trim().is_empty() || request.model.len() > 200
+        || request.system.len() > 30_000 || request.user.len() > 80_000
+    {
+        return Err("The local model request is empty or exceeds its safety limits.".into());
+    }
+    let mut url = validate_loopback_model_url(&request.base_url)?;
+    let base_path = url.path().trim_end_matches('/').to_string();
+    url.set_path(&format!("{base_path}/v1/chat/completions"));
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|error| format!("Could not initialize local model client: {error}"))?;
+    let response = client.post(url)
+        .json(&serde_json::json!({
+            "model": request.model,
+            "temperature": 0,
+            "stream": false,
+            "messages": [
+                {"role": "system", "content": request.system},
+                {"role": "user", "content": request.user}
+            ]
+        }))
+        .send()
+        .map_err(|error| format!("Local semantic model is unavailable. Start the configured local model server and try again: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("Local semantic model returned an error: {error}"))?;
+    if response.content_length().is_some_and(|size| size > MAX_LOCAL_MODEL_RESPONSE_BYTES as u64) {
+        return Err("Local model response exceeded the allowed size.".into());
+    }
+    let bytes = response.bytes()
+        .map_err(|error| format!("Could not read local model response: {error}"))?;
+    if bytes.len() > MAX_LOCAL_MODEL_RESPONSE_BYTES {
+        return Err("Local model response exceeded the allowed size.".into());
+    }
+    let payload: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "Local model returned invalid JSON.".to_string())?;
+    let content = payload["choices"][0]["message"]["content"].as_str()
+        .ok_or_else(|| "Local model response did not contain a chat completion.".to_string())?;
+    if content.trim().is_empty() || content.len() > MAX_LOCAL_MODEL_RESPONSE_BYTES {
+        return Err("Local model returned an empty or oversized completion.".into());
+    }
+    Ok(content.to_string())
+}
+
+#[tauri::command]
+async fn local_semantic_model_chat(request: LocalModelChatRequest) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || local_model_chat(request))
+        .await
+        .map_err(|error| format!("Local model task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -402,6 +480,7 @@ pub fn run() {
             transcribe_audio,
             spool_audio_segment,
             transcribe_spooled_audio,
+            local_semantic_model_chat,
             desktop_target::verify_active_target_snapshot,
             native_insertion::insert_approved_text
         ])

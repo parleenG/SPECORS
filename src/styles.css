@@ -171,6 +171,11 @@ h1 em { color: var(--teal); font-style: normal; }
 .setting-label { display: block; margin-bottom: 8px; color: #b4cbcd; font-size: 11px; }
 .settings-modal select { width: 100%; min-height: 42px; padding: 0 11px; border: 1px solid rgba(150,200,204,.2); border-radius: 9px; color: #e5f0f0; background: #142d37; }
 .settings-modal option { background: #142d37; }
+.semantic-settings { margin-top: 12px; padding-top: 8px; border-top: 1px solid rgba(150,200,204,.12); }
+.semantic-settings .setting-label { display: block; margin: 12px 0 6px; color: #9bb0b2; font: 9px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.semantic-input { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid rgba(150,200,204,.2); border-radius: 8px; outline: none; color: #e5f0f0; background: #142d37; font: 11px var(--mono); }
+.semantic-input:focus { border-color: rgba(134,216,199,.65); }
+.semantic-note { display: block; margin-top: 12px; color: #82999d; font-size: 10px; line-height: 1.55; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 0; border-bottom: 1px solid rgba(150,200,204,.1); }
 .setting-row b, .setting-row small { display: block; }
 .setting-row b { color: #dce9e9; font-size: 11px; font-weight: 600; }

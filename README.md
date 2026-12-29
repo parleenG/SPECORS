@@ -33,7 +33,7 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 - Enigo native text input for Windows, macOS, and Linux/X11; Linux Wayland input remains experimental and is not enabled as a universal capability
 - whisper.cpp through whisper-rs for optional offline speech transcription
 
-See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries.
+See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries. For local semantic refinement setup and trust boundaries, see LOCAL_SEMANTIC_ENGINE.md.
 
 ## Run the desktop prototype
 
@@ -62,6 +62,7 @@ npm test
 - First-launch welcome and preferred-editor setup.
 - Typed request analysis and structured prompt review.
 - Local, deterministic intent extraction with conservative ambiguity checks.
+- Optional two-pass semantic refinement through a user-configured local OpenAI-compatible model server. The engineering model produces requirement-linked wording; a separately configured verifier model must approve semantic equivalence before any paraphrase is accepted. The endpoint is restricted to loopback HTTP. Any model error, malformed response, missing provenance, verifier uncertainty, or rejected change falls back to deterministic source wording.
 - User-approved native text insertion into the previously focused external window, with a fresh application/process/window identity check immediately before typing. The user must select the prompt composer before activation; composer-level accessibility detection is not yet implemented. If the target is missing, changed, or native input is unavailable, SPECORS fails closed and offers the approved clipboard fallback. SPECORS never submits prompts for the user.
 - Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model; once installed and microphone permission is granted, the global activation shortcut starts capture automatically. The model download is SHA-256 verified; audio is processed locally and is not uploaded. Longer recordings are split into 30-second transcription segments, queued sequentially, and temporarily spooled in the app's local cache with per-segment and total-pending size limits. There is no fixed 45-second session timer.
 
@@ -69,7 +70,7 @@ The local speech model is deliberately small. Recognition quality varies by lang
 
 ## Not yet implemented
 
-- Model-assisted semantic rewriting and semantic redundancy removal.
+- Automatic local semantic-model installation and lifecycle management. The semantic bridge and two-pass verification pipeline are implemented, but users must currently install/start a compatible local model server and configure two model IDs in Preferences. No model is bundled or downloaded by SPECORS yet.
 - Active coding-app detection.
 - Target-agnostic composer-level detection and automatic focus restoration. The current native handoff types only into the still-focused, identity-verified window; it does not inspect the target application's internal editor field.
 - Fully verified overlay focus behavior on Windows, macOS, and Linux; the current branch includes a dedicated compact, non-focusable floating overlay, but cross-platform runtime behavior still needs device testing.
@@ -79,7 +80,7 @@ The global activation shortcut (Ctrl/Cmd + Shift + Space) opens the compact, non
 
 ## Project status
 
-**Desktop handoff and voice foundation: in progress.** The branch includes a compact overlay, local voice capture, spoken approval, and a first native insertion path. Cross-platform CI and real desktop runtime validation remain mandatory; composer-level detection and semantic model-assisted rewriting are not yet implemented.
+**Desktop handoff and voice foundation: in progress.** The branch includes a compact overlay, local voice capture, spoken approval, and a first native insertion path. Cross-platform CI and real desktop runtime validation remain mandatory; composer-level detection and semantic model provisioning remain unfinished. Semantic refinement is optional and must pass a separate configured local verifier before its output is used.
 
 ## Scope boundary
 

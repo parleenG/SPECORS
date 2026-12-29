@@ -4,6 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
+import { applySemanticSections, refineWithIndependentLocalVerifier, type LocalSemanticConfig } from "./intelligence/local-semantic";
 import { MicrophoneCapture } from "./speech/capture";
 import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
 
@@ -63,6 +64,10 @@ export default function App() {
   const [speechModel, setSpeechModel] = useState<SpeechModelStatus>({ installed: false, sizeBytes: null });
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
+  const [semanticEnabled, setSemanticEnabled] = useState(() => localStorage.getItem("specors-semantic-enabled") === "on");
+  const [semanticUrl, setSemanticUrl] = useState(() => localStorage.getItem("specors-local-model-url") || "http://127.0.0.1:1234");
+  const [engineerModel, setEngineerModel] = useState(() => localStorage.getItem("specors-engineer-model") || "");
+  const [verifierModel, setVerifierModel] = useState(() => localStorage.getItem("specors-verifier-model") || "");
   const [activeTarget, setActiveTarget] = useState<TargetSnapshot | null>(null);
   const activeTargetRef = useRef<TargetSnapshot | null>(null);
   const preparedPromptRef = useRef<PreparedPrompt | null>(null);
@@ -257,7 +262,7 @@ export default function App() {
       const combinedDraft = [draftRef.current.trim(), transcript].filter(Boolean).join(" ");
       draftRef.current = combinedDraft;
       setDraft(combinedDraft);
-      const result = preparePrompt(combinedDraft);
+      const result = await prepareRequest(combinedDraft);
       preparedPromptRef.current = result;
       setPreparedPrompt(result);
       if (result.analysis.clarifications.length > 0 || !result.analysis.isActionable || !result.fidelity.passed) {
@@ -378,12 +383,21 @@ export default function App() {
     else if (voiceState !== "thinking") void startCapture();
   }
 
-  function prepareDraft() {
+  async function prepareRequest(input: string): Promise<PreparedPrompt> {
+    const deterministic = preparePrompt(input);
+    if (!semanticEnabled || !isTauri() || !deterministic.analysis.isActionable || !deterministic.fidelity.passed) return deterministic;
+    const config: LocalSemanticConfig = { baseUrl: semanticUrl, engineerModel, verifierModel };
+    const refined = await refineWithIndependentLocalVerifier(deterministic.analysis, config);
+    if (refined.status === "ready") return applySemanticSections(deterministic, refined.sections);
+    return deterministic;
+  }
+
+  async function prepareDraft() {
     if (!draft.trim()) {
       setNotice("Write a request first, then prepare it.");
       return;
     }
-    const result = preparePrompt(draft);
+    const result = await prepareRequest(draft);
     preparedPromptRef.current = result;
     setPreparedPrompt(result);
     const needsClarification = result.analysis.clarifications.length > 0;
@@ -519,7 +533,16 @@ export default function App() {
           <label className="setting-row"><span><b>SPECORS voice feedback</b><small>Use a locally installed system voice for short status updates.</small></span><input type="checkbox" checked={voiceFeedbackEnabled} onChange={(event) => { const enabled = event.target.checked; setVoiceFeedbackEnabled(enabled); localStorage.setItem("specors-voice-feedback", enabled ? "on" : "off"); if (!enabled) window.speechSynthesis?.cancel(); }} /></label>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
           <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; pauses never end the session.</small></span><span className="setting-state">ACTIVE</span></div>
-          <div className="setting-row"><span><b>Prompt engineering</b><small>Current engine is deterministic; local semantic model is still pending.</small></span><span className="setting-state muted">IN PROGRESS</span></div>
+          <div className="semantic-settings">
+            <label className="setting-row"><span><b>Local semantic refinement</b><small>Optional. Requires a local OpenAI-compatible server and two different local models.</small></span><input type="checkbox" checked={semanticEnabled} onChange={(event) => { const enabled = event.target.checked; setSemanticEnabled(enabled); localStorage.setItem("specors-semantic-enabled", enabled ? "on" : "off"); }} /></label>
+            <label className="setting-label" htmlFor="semantic-url">Local model server</label>
+            <input id="semantic-url" className="semantic-input" value={semanticUrl} onChange={(event) => { setSemanticUrl(event.target.value); localStorage.setItem("specors-local-model-url", event.target.value); }} placeholder="http://127.0.0.1:1234" />
+            <label className="setting-label" htmlFor="engineer-model">Engineering model ID</label>
+            <input id="engineer-model" className="semantic-input" value={engineerModel} onChange={(event) => { setEngineerModel(event.target.value); localStorage.setItem("specors-engineer-model", event.target.value); }} placeholder="Local model identifier" />
+            <label className="setting-label" htmlFor="verifier-model">Independent verifier model ID</label>
+            <input id="verifier-model" className="semantic-input" value={verifierModel} onChange={(event) => { setVerifierModel(event.target.value); localStorage.setItem("specors-verifier-model", event.target.value); }} placeholder="Different local model identifier" />
+            <small className="semantic-note">Only loopback HTTP endpoints are accepted. The verifier must use a different model ID. If either model is unavailable or verification is uncertain, SPECORS keeps the deterministic wording. Model downloads and server setup are not automated yet.</small>
+          </div>
           <button className="primary-button modal-done" onClick={() => setShowSettings(false)}>Done <Icon name="check" size={16}/></button>
         </section>
       </div>}
