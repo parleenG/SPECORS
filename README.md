@@ -63,7 +63,7 @@ npm test
 - Typed request analysis and structured prompt review.
 - Local, deterministic intent extraction with conservative ambiguity checks.
 - User-approved native text insertion into the previously focused external window, with a fresh application/process/window identity check immediately before typing. The user must select the prompt composer before activation; composer-level accessibility detection is not yet implemented. If the target is missing, changed, or native input is unavailable, SPECORS fails closed and offers the approved clipboard fallback. SPECORS never submits prompts for the user.
-- Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model and when to activate the microphone. The model download is SHA-256 verified; audio is processed locally and is not uploaded. Longer recordings are split into 30-second transcription segments, queued sequentially, and temporarily spooled in the app's local cache with per-segment and total-pending size limits. There is no fixed 45-second session timer.
+- Optional offline voice transcription. The user chooses when to download the approximately 78 MB multilingual Whisper tiny model; once installed and microphone permission is granted, the global activation shortcut starts capture automatically. The model download is SHA-256 verified; audio is processed locally and is not uploaded. Longer recordings are split into 30-second transcription segments, queued sequentially, and temporarily spooled in the app's local cache with per-segment and total-pending size limits. There is no fixed 45-second session timer.
 
 The local speech model is deliberately small. Recognition quality varies by language, accent, microphone, and background noise; users should review the transcript before preparing a prompt.
 
@@ -75,7 +75,7 @@ The local speech model is deliberately small. Recognition quality varies by lang
 - Fully verified overlay focus behavior on Windows, macOS, and Linux; the current branch includes a dedicated compact, non-focusable floating overlay, but cross-platform runtime behavior still needs device testing.
 - Automatic submission to coding applications (intentionally excluded; users always press Send themselves).
 
-The global activation shortcut (Ctrl/Cmd + Shift + Space) currently opens the app window. It starts microphone capture automatically when the local speech model and microphone permission are ready. It does not yet provide wake-word activation.
+The global activation shortcut (Ctrl/Cmd + Shift + Space) opens the compact, non-focusable floating overlay and starts microphone capture automatically when the local speech model and microphone permission are ready. It does not yet provide wake-word activation.
 
 ## Project status
 
