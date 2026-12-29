@@ -297,24 +297,11 @@ export default function App() {
         setNotice("I need you to review a clarification before I can ask to insert this prompt.");
         speakStatus("I need one clarification before this prompt is ready. Please review the overlay.");
       } else {
-        if (semanticModelRef.current.installed) {
-          setVoiceState("thinking");
-          voiceStateRef.current = "thinking";
-          setNotice("Preparing a wording suggestion with the local model. Your original request remains the source of truth.");
-          try {
-            const suggestion = await generateLocalRefinementSuggestion(result.analysis, semanticModelRef.current.modelPath);
-            if (sessionGenerationRef.current !== sessionGeneration) return;
-            setRefinementSuggestion(suggestion);
-            setSelectedRefinement(suggestion);
-            selectedRefinementRef.current = suggestion;
-            setNotice("Local suggestion ready. Review it in SPECORS; I will only type it after your approval.");
-          } catch (error) {
-            if (sessionGenerationRef.current !== sessionGeneration) return;
-            setSelectedRefinement(null);
-            selectedRefinementRef.current = null;
-            setNotice(error instanceof Error ? `${error.message} Using the source-faithful prompt instead.` : "Local refinement was unavailable. Using the source-faithful prompt instead.");
-          }
-        }
+        // Voice approval always starts from the deterministic, source-faithful
+        // prompt. A model suggestion must be explicitly requested and selected
+        // by the user in the review UI; it is never silently made the handoff.
+        selectedRefinementRef.current = null;
+        setSelectedRefinement(null);
         if (sessionGenerationRef.current !== sessionGeneration) return;
         setVoiceState("confirming");
         voiceStateRef.current = "confirming";
