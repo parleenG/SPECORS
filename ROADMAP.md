@@ -32,7 +32,8 @@ Deliverables:
 - [x] Structured prompt generation with source wording preserved.
 - [ ] Model-assisted technical wording refinement and semantic redundancy removal.
 - [x] Initial source-to-output fidelity validation and regression tests.
-- [ ] Expanded adversarial evaluation and semantic provenance checks.
+- [x] Adversarial regression coverage for omitted, duplicated, unknown, and unsupported output requirements.
+- [ ] Semantic paraphrase verification and model-assisted technical wording refinement; exact-source provenance remains the only accepted refinement output until this is independently verifiable.
 
 Exit criteria:
 - Evaluation demonstrates no silent scope expansion.
