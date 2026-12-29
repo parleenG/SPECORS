@@ -80,7 +80,8 @@ Voice output:
 - [x] Route desktop voice feedback and the spoken insertion-approval question through native George when installed, retaining local system TTS as fallback.
 - [x] Add typed VoiceDirector cues for ready, clarification, approval, insertion, copy, failure, and preview feedback, with duplicate suppression.
 - [x] Cancel active/pending speech on session dismissal, microphone startup, and silent mode.
-- [ ] Upgrade VoiceDirector to a bounded priority queue and complete conversation state machine.
+- [x] Add a bounded priority queue with safety-critical cue priority, duplicate suppression, and cancellation of stale queued announcements.
+- [ ] Complete the conversational state machine and voice-driven barge-in.
 - [ ] Implement voice-driven barge-in during TTS without self-transcription or microphone contention.
 - [ ] Complete model-license review and verify the pinned digest against an upstream-published checksum/signature.
 - [ ] Run native synthesis and audible voice identity tests offline on Windows, macOS, and Linux.
