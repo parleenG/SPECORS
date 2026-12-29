@@ -23,6 +23,8 @@ const SEMANTIC_MODEL_URL: &str =
 const SEMANTIC_MODEL_SHA256: &str =
     "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5";
 const MAX_SEMANTIC_MODEL_BYTES: u64 = 1_500_000_000;
+// Prevent concurrent installers from racing over the shared partial file.
+static SEMANTIC_MODEL_INSTALL_LOCK: Mutex<()> = Mutex::new(());
 const MAX_AUDIO_SECONDS: usize = 45;
 const AUDIO_SAMPLE_RATE: usize = 16_000;
 const MAX_MODEL_BYTES: u64 = 100 * 1024 * 1024;
@@ -195,8 +197,9 @@ async fn semantic_model_status(app: AppHandle) -> Result<SemanticModelStatus, St
     tauri::async_runtime::spawn_blocking(move || {
         let metadata = fs::metadata(&path).ok();
         let size_bytes = metadata.map(|item| item.len());
-        let installed = size_bytes.is_some_and(|size| size > 1_000_000_000)
-            && verify_semantic_model_file(&path);
+        let installed = size_bytes.is_some_and(|size| {
+            size > 1_000_000_000 && size <= MAX_SEMANTIC_MODEL_BYTES
+        }) && verify_semantic_model_file(&path);
         Ok(SemanticModelStatus {
             installed,
             size_bytes,
@@ -217,7 +220,15 @@ async fn download_semantic_model(app: AppHandle) -> Result<(), String> {
 }
 
 fn download_semantic_model_file(path: &PathBuf, app: &AppHandle) -> Result<(), String> {
-    if path.exists() && verify_semantic_model_file(path) {
+    let _install_guard = SEMANTIC_MODEL_INSTALL_LOCK
+        .lock()
+        .map_err(|_| "The local prompt model installer is temporarily unavailable.")?;
+    if path.exists()
+        && fs::metadata(path)
+            .ok()
+            .is_some_and(|metadata| metadata.len() > 1_000_000_000 && metadata.len() <= MAX_SEMANTIC_MODEL_BYTES)
+        && verify_semantic_model_file(path)
+    {
         let _ = app.emit("semantic-model-progress", 100_u8);
         return Ok(());
     }
@@ -293,12 +304,29 @@ fn download_semantic_model_file(path: &PathBuf, app: &AppHandle) -> Result<(), S
     }
 
     drop(file);
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|error| format!("Could not replace the existing local prompt model: {error}"))?;
+
+    // Preserve a previously installed model until the verified replacement is
+    // in place. A failed rename must not destroy the working copy.
+    let backup = path.with_extension("gguf.backup");
+    if backup.exists() {
+        fs::remove_file(&backup)
+            .map_err(|error| format!("Could not clear stale model backup: {error}"))?;
     }
-    fs::rename(&partial, path)
-        .map_err(|error| format!("Could not install the local prompt model: {error}"))?;
+    let had_existing = path.exists();
+    if had_existing {
+        fs::rename(path, &backup)
+            .map_err(|error| format!("Could not stage the existing local prompt model: {error}"))?;
+    }
+    if let Err(error) = fs::rename(&partial, path) {
+        if had_existing {
+            let _ = fs::rename(&backup, path);
+        }
+        let _ = fs::remove_file(&partial);
+        return Err(format!("Could not install the local prompt model; previous model was preserved: {error}"));
+    }
+    if had_existing {
+        let _ = fs::remove_file(&backup);
+    }
     let _ = app.emit("semantic-model-progress", 100_u8);
     Ok(())
 }
