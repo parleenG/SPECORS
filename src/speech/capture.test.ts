@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodePcm16Base64, PauseDetector, resampleTo16k, splitPcm16IntoBase64Segments } from "./capture";
 
 describe("local speech audio preparation", () => {
@@ -65,5 +65,35 @@ describe("pause confirmation detector", () => {
     expect(detector.process(new Float32Array(8_000))).toBe(false);
     expect(detector.process(new Float32Array(4_000).fill(0.1))).toBe(false);
     expect(detector.process(new Float32Array(16_000))).toBe(true);
+  });
+});
+
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("MicrophoneCapture startup lifecycle", () => {
+  it("stops a late microphone stream when the session is cancelled during permission", async () => {
+    let resolveStream!: (stream: MediaStream) => void;
+    const stopTrack = vi.fn();
+    const getUserMedia = vi.fn(
+      () => new Promise<MediaStream>((resolve) => { resolveStream = resolve; })
+    );
+
+    vi.stubGlobal("navigator", {
+      mediaDevices: { getUserMedia }
+    });
+
+    const capture = new (await import("./capture")).MicrophoneCapture();
+    const starting = capture.start();
+
+    capture.dispose();
+    resolveStream({
+      getTracks: () => [{ stop: stopTrack }]
+    } as unknown as MediaStream);
+
+    await expect(starting).rejects.toThrow("Microphone capture was cancelled.");
+    expect(stopTrack).toHaveBeenCalledOnce();
   });
 });
