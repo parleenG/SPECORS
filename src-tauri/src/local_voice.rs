@@ -221,9 +221,12 @@ fn required_model_files(directory: &PathBuf) -> [PathBuf; 3] {
 
 fn model_is_installed(directory: &PathBuf) -> bool {
     let files = required_model_files(directory);
-    files.iter().all(|path| {
+    let assets_present = files.iter().all(|path| {
         fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
-    })
+    });
+    let license_present = fs::metadata(directory.join("LICENSE"))
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0);
+    assets_present && license_present
 }
 
 #[tauri::command]
@@ -388,6 +391,18 @@ mod tests {
     fn wav_writer_rejects_empty_and_oversized_audio() {
         assert!(wav_bytes(&[], SAMPLE_RATE).is_err());
         assert!(wav_bytes(&vec![0.0; SAMPLE_RATE as usize * 91], SAMPLE_RATE).is_err());
+    }
+
+    #[test]
+    fn archive_path_accepts_only_expected_root_assets() {
+        use super::safe_archive_file_path;
+        use std::path::Path;
+        assert_eq!(safe_archive_file_path(Path::new("kokoro-en-v0_19/model.onnx")), Some("model.onnx"));
+        assert_eq!(safe_archive_file_path(Path::new("kokoro-en-v0_19/LICENSE")), Some("LICENSE"));
+        assert_eq!(safe_archive_file_path(Path::new("../model.onnx")), None);
+        assert_eq!(safe_archive_file_path(Path::new("kokoro-en-v0_19/../../model.onnx")), None);
+        assert_eq!(safe_archive_file_path(Path::new("other/model.onnx")), None);
+        assert_eq!(safe_archive_file_path(Path::new("kokoro-en-v0_19/espeak-ng-data/file")), None);
     }
 
     #[test]
