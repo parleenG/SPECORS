@@ -1,4 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
+import wakePhraseWorkletUrl from "./wake-phrase-worklet.js?url";
+import { resampleFloat32To16k } from "./resample-float";
+
+const KWS_FRAME_SAMPLES = 4_096;
+const MAX_PENDING_FRAMES = 8;
 
 export type WakePhraseCaptureOptions = {
   onWakePhrase: () => void;
@@ -6,18 +11,22 @@ export type WakePhraseCaptureOptions = {
 };
 
 /**
- * Streams short, in-memory mono PCM frames to the local native keyword spotter.
- * It never writes audio to disk and never calls the transcription pipeline.
+ * Streams bounded, in-memory mono PCM frames to the local native keyword
+ * spotter. Browser audio is resampled to 16 kHz before it reaches Rust.
+ * It never writes standby audio to disk or invokes transcription.
  */
 export class WakePhraseCapture {
   private stream: MediaStream | null = null;
   private context: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
-  private processor: ScriptProcessorNode | null = null;
+  private processor: AudioWorkletNode | null = null;
   private silentGain: GainNode | null = null;
   private disposed = false;
+  private starting = false;
   private processing = false;
   private pendingFrames: Float32Array[] = [];
+  private sampleBuffer = new Float32Array(KWS_FRAME_SAMPLES);
+  private sampleOffset = 0;
   private options: WakePhraseCaptureOptions;
 
   constructor(options: WakePhraseCaptureOptions) {
@@ -25,44 +34,108 @@ export class WakePhraseCapture {
   }
 
   async start(): Promise<void> {
-    if (this.stream || this.disposed) throw new Error("Wake phrase capture is already active or disposed.");
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error("This desktop runtime does not expose microphone capture.");
+    if (this.starting || this.stream || this.context || this.disposed) {
+      throw new Error("Wake phrase capture is already active or disposed.");
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("This desktop runtime does not expose microphone capture.");
+    }
 
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-      video: false,
-    });
-
+    this.starting = true;
     try {
-      this.context = new AudioContext({ sampleRate: 16_000, latencyHint: "interactive" });
-      await this.context.resume();
-      this.source = this.context.createMediaStreamSource(this.stream);
-      this.processor = this.context.createScriptProcessor(4096, 1, 1);
-      this.silentGain = this.context.createGain();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+
+      if (this.disposed) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw new Error("Wake phrase capture was cancelled.");
+      }
+      this.stream = stream;
+
+      const context = new AudioContext({ latencyHint: "interactive" });
+      this.context = context;
+      await context.audioWorklet.addModule(wakePhraseWorkletUrl);
+      if (this.disposed) throw new Error("Wake phrase capture was cancelled.");
+      await context.resume();
+      if (this.disposed) throw new Error("Wake phrase capture was cancelled.");
+
+      this.source = context.createMediaStreamSource(stream);
+      this.processor = new AudioWorkletNode(context, "specors-wake-capture-processor", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 1,
+        channelCountMode: "explicit",
+        channelInterpretation: "speakers",
+      });
+      this.silentGain = context.createGain();
       this.silentGain.gain.value = 0;
-      this.processor.onaudioprocess = (event) => {
+
+      this.processor.onprocessorerror = () => {
         if (this.disposed) return;
-        const input = event.inputBuffer.getChannelData(0);
-        const frame = new Float32Array(input);
-        if (this.pendingFrames.length >= 8) {
-          this.options.onError(new Error("Local wake detection fell behind. Standby listening was stopped to avoid unbounded audio buffering."));
-          void this.dispose();
-          return;
-        }
-        this.pendingFrames.push(frame);
-        void this.drainFrames();
+        this.options.onError(new Error("The local wake audio processor stopped unexpectedly. Standby listening has been disabled."));
+        void this.dispose();
       };
+      this.processor.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        if (!(event.data instanceof Float32Array) || this.disposed) return;
+        this.processAudioBlock(event.data, context.sampleRate);
+      };
+
+      for (const track of stream.getAudioTracks()) {
+        track.addEventListener("ended", () => {
+          if (this.disposed) return;
+          this.options.onError(new Error("Microphone access ended. Wake phrase standby has been disabled."));
+          void this.dispose();
+        }, { once: true });
+      }
+
       this.source.connect(this.processor);
       this.processor.connect(this.silentGain);
-      this.silentGain.connect(this.context.destination);
+      this.silentGain.connect(context.destination);
     } catch (error) {
       await this.dispose();
       throw error instanceof Error ? error : new Error("Could not initialize local wake phrase audio.");
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private processAudioBlock(input: Float32Array, sourceRate: number): void {
+    if (this.disposed) return;
+    let resampled: Float32Array;
+    try {
+      resampled = resampleFloat32To16k(input, sourceRate);
+    } catch (error) {
+      this.options.onError(error instanceof Error ? error : new Error("Could not resample wake phrase audio."));
+      void this.dispose();
+      return;
+    }
+
+    let offset = 0;
+    while (offset < resampled.length && !this.disposed) {
+      const count = Math.min(KWS_FRAME_SAMPLES - this.sampleOffset, resampled.length - offset);
+      this.sampleBuffer.set(resampled.subarray(offset, offset + count), this.sampleOffset);
+      this.sampleOffset += count;
+      offset += count;
+
+      if (this.sampleOffset === KWS_FRAME_SAMPLES) {
+        if (this.pendingFrames.length >= MAX_PENDING_FRAMES) {
+          this.options.onError(new Error("Local wake detection fell behind. Standby listening has been stopped to avoid unbounded audio buffering."));
+          void this.dispose();
+          return;
+        }
+        const completeFrame = this.sampleBuffer;
+        this.sampleBuffer = new Float32Array(KWS_FRAME_SAMPLES);
+        this.sampleOffset = 0;
+        this.pendingFrames.push(completeFrame);
+        void this.drainFrames();
+      }
     }
   }
 
@@ -80,8 +153,10 @@ export class WakePhraseCapture {
         }
       }
     } catch (error) {
-      this.options.onError(error instanceof Error ? error : new Error("Local wake phrase detection failed."));
-      await this.dispose();
+      if (!this.disposed) {
+        this.options.onError(error instanceof Error ? error : new Error("Local wake phrase detection failed."));
+        await this.dispose();
+      }
     } finally {
       this.processing = false;
     }
@@ -91,8 +166,14 @@ export class WakePhraseCapture {
     if (this.disposed) return;
     this.disposed = true;
     this.pendingFrames = [];
+    this.sampleBuffer = new Float32Array(0);
+    this.sampleOffset = 0;
+
     if (this.processor) {
-      this.processor.onaudioprocess = null;
+      this.processor.onprocessorerror = null;
+      this.processor.port.onmessage = null;
+      this.processor.port.postMessage({ type: "stop" });
+      this.processor.port.close();
       try { this.processor.disconnect(); } catch { /* already disconnected */ }
     }
     if (this.source) {
