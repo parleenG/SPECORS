@@ -70,10 +70,13 @@ Exit criteria:
 
 Voice output:
 - [x] Add native local Kokoro synthesis through sherpa-onnx 2.0.4 with the planned George speaker ID and bounded PCM WAV output.
-- [x] Route desktop voice feedback through the native engine when its model assets are present, retaining local system TTS as fallback.
-- [x] Add interruption handling for current/pending native speech and silent-mode cancellation.
-- [ ] Build a verified, license-reviewed one-click model installer and asset lifecycle.
-- [ ] Implement the typed VoiceDirector, queue policy, barge-in coordination with ASR, and microphone/TTS ownership.
+- [x] Add a one-click model installer with pinned archive size/SHA-256, safe selective extraction, staging, and retained upstream LICENSE.
+- [x] Route desktop voice feedback and the spoken insertion-approval question through native George when installed, retaining local system TTS as fallback.
+- [x] Add typed VoiceDirector cues for ready, clarification, approval, insertion, copy, failure, and preview feedback, with duplicate suppression.
+- [x] Cancel active/pending speech on session dismissal, microphone startup, and silent mode.
+- [ ] Upgrade VoiceDirector to a bounded priority queue and complete conversation state machine.
+- [ ] Implement voice-driven barge-in during TTS without self-transcription or microphone contention.
+- [ ] Complete model-license review and verify the pinned digest against an upstream-published checksum/signature.
 - [ ] Run native synthesis and audible voice identity tests offline on Windows, macOS, and Linux.
 
 
