@@ -42,5 +42,8 @@ jobs:
       - name: Typecheck
         run: npm run check
 
+      - name: Transformation quality spike tests
+        run: npm run test:transform
+
       - name: Build desktop bundle
         run: npm run tauri -- build
