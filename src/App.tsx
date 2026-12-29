@@ -8,6 +8,7 @@ import { applySemanticSections, refineWithIndependentLocalVerifier, type LocalSe
 import { MicrophoneCapture } from "./speech/capture";
 import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
 import { WakePhraseCapture } from "./speech/wake-phrase";
+import { VoiceDirector, type VoiceCue } from "./voice/voice-director";
 
 type Screen = "welcome" | "setup" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
@@ -77,6 +78,7 @@ export default function App() {
   const [isInstallingVoiceModel, setIsInstallingVoiceModel] = useState(false);
   const nativeVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const nativeVoiceRequestRef = useRef(0);
+  const voiceDirectorRef = useRef(new VoiceDirector());
   const [modelProgress, setModelProgress] = useState<number | null>(null);
   const [isDownloadingModel, setIsDownloadingModel] = useState(false);
   const [wakePhraseEnabled, setWakePhraseEnabled] = useState(() => localStorage.getItem("specors-wake-phrase-enabled") === "on");
@@ -215,6 +217,11 @@ export default function App() {
     window.speechSynthesis?.cancel();
     nativeVoiceAudioRef.current?.pause();
     nativeVoiceAudioRef.current = null;
+  }
+
+  function speakCue(cue: VoiceCue) {
+    const message = voiceDirectorRef.current.resolve(cue);
+    if (message) speakStatus(message);
   }
 
   function speakStatus(message: string) {
@@ -430,11 +437,11 @@ export default function App() {
               });
               setVoiceState("review");
               setNotice("Prompt typed into the previously focused window. SPECORS did not submit it; review it and press Send yourself.");
-              speakStatus("Your prompt has been typed. Please review it in your coding app and press send when ready.");
+              speakCue({ type: "prompt-typed", destination: target.appName || target.appId });
             } catch (error) {
               setVoiceState("review");
               setNotice(typeof error === "string" ? error : error instanceof Error ? error.message : "Safe insertion could not be verified. Your prompt remains here; use Copy prepared prompt if you want the fallback.");
-              speakStatus("I could not safely type into that window. Your prompt is still available in SPECORS.");
+              speakCue({ type: "insertion-failed" });
             }
           } else {
             setVoiceState("review");
@@ -474,7 +481,7 @@ export default function App() {
       if (result.analysis.clarifications.length > 0 || !result.analysis.isActionable || !result.fidelity.passed) {
         setVoiceState("review");
         setNotice("I need you to review a clarification before I can ask to insert this prompt.");
-        speakStatus("I need one clarification before this prompt is ready. Please review the overlay.");
+        speakCue({ type: "clarification-needed" });
       } else {
         setVoiceState("confirming");
         const target = activeTargetRef.current;
@@ -609,7 +616,7 @@ export default function App() {
     setPreparedPrompt(result);
     const needsClarification = result.analysis.clarifications.length > 0;
     setNotice(needsClarification ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
-    speakStatus(needsClarification ? "One detail needs your attention. Please review the clarification." : "Your prompt is ready for review.");
+    speakCue({ type: "prompt-ready", needsClarification });
   }
 
   async function copyRequest() {
@@ -623,7 +630,7 @@ export default function App() {
       else if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(prompt.prompt);
       else throw new Error("Clipboard unavailable");
       setNotice("Prepared prompt copied. Review it in your coding app before submitting.");
-      speakStatus("Your prompt has been copied. Paste it into your coding app, review it, then press send when ready.");
+      speakCue({ type: "prompt-copied" });
     } catch {
       setNotice("Couldn't access the clipboard. Your request is still safe in this window.");
     }
@@ -756,7 +763,7 @@ export default function App() {
             <small className="semantic-note">Pitch control applies to the fallback system voice. Kokoro George uses the voice characteristics learned by its model.</small>
             <label className="voice-range-label" htmlFor="specors-voice-volume"><span>Voice volume</span><output>{Math.round(voiceVolume * 100)}%</output></label>
             <input id="specors-voice-volume" type="range" min="0" max="1" step="0.05" value={voiceVolume} onChange={(event) => setVoiceVolume(Number(event.target.value))} />
-            <button className="model-download-button voice-test-button" onClick={() => speakStatus("Hello. I'm Specors. I'll help turn your ideas into precise instructions, while keeping you in control.")} disabled={!availableVoices.some((voice) => voice.localService)}>Test voice</button>
+            <button className="model-download-button voice-test-button" onClick={() => speakCue({ type: "preview" })} disabled={!voiceEngine.installed && !availableVoices.some((voice) => voice.localService)}>Test voice</button>
           </div>
           <div className="setting-row"><span><b>Activation shortcut</b><small>Ctrl / Cmd + Shift + Space</small></span><span className="setting-state">Configured in foundation</span></div>
           <div className="setting-row"><span><b>Voice capture</b><small>Shortcut starts local capture; pauses never end the session.</small></span><span className="setting-state">ACTIVE</span></div>
