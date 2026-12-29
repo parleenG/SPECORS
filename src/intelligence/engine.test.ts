@@ -16,9 +16,10 @@ describe("analyzeIntent", () => {
     expect(result.original).toBe("Add keyboard shortcuts. Add keyboard shortcuts.");
   });
 
-  it("flags an underspecified goal instead of inventing details", () => {
+  it("flags an underspecified goal without asking a duplicate pronoun question", () => {
     const result = analyzeIntent("Make it better.");
-    expect(result.clarifications.some((item) => item.reason === "underspecified-goal")).toBe(true);
+    expect(result.clarifications).toHaveLength(1);
+    expect(result.clarifications[0].reason).toBe("underspecified-goal");
   });
 
   it("flags contradictory implementation choices", () => {

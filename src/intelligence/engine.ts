@@ -108,6 +108,9 @@ function findClarifications(requirements: SourceRequirement[]): Clarification[] 
   }
 
   requirements.forEach((item, index) => {
+    // The vague-goal clarification already asks the user to identify the target;
+    // a second pronoun question for the same first clause would be redundant.
+    if (index === 0 && VAGUE_GOAL.test(item.text)) return;
     if (!AMBIGUOUS_REFERENCE.test(item.text)) return;
 
     // A long sentence can still contain an unresolved pronoun. Treat the reference
