@@ -2,7 +2,9 @@ name: Desktop foundation CI
 
 concurrency:
   group: specors-ci-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: false
+  # Only the newest branch revision needs a full native build. Cancelling stale
+  # queued/running revisions prevents superseded commits from blocking CI.
+  cancel-in-progress: true
 
 on:
   push:
