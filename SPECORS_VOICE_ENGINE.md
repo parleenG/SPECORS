@@ -87,12 +87,12 @@ Implemented in PR #8:
 - The archive digest and byte length are pinned from the locally measured values recorded in sherpa-onnx issue #4002. This is an integrity pin, not an upstream digital signature; if the upstream asset changes, installation fails closed.
 - The sherpa-onnx maintainer stated in issue #4002 that eSpeak-NG has been removed since sherpa-onnx v2.0.0. The installer therefore does not extract the archive's legacy `espeak-ng-data` directory.
 - Voice feedback prefers native Kokoro George when installed and falls back to an installed local system voice otherwise. The approval question now uses the selected speech path and clearly states that SPECORS will not press Send.
-- A typed `VoiceDirector` maps interaction events to concise spoken messages and suppresses immediate duplicate announcements. Tests cover insertion wording, destination naming, clarification messaging, and duplicate suppression.
+- A typed `VoiceDirector` maps interaction events to concise spoken messages, suppresses immediate duplicates, and serializes speech through a bounded three-item priority queue. Approval and safety-critical failure cues outrank routine status and preview announcements; stale queued cues are cancelled on capture, dismissal, and silent mode. Tests cover priority ordering, queue bounds, cancellation, insertion wording, destination naming, clarification messaging, and duplicate suppression.
 - Native playback is interruptible by session dismissal, starting a new microphone capture, and silent mode. Model install progress is visible in settings.
 
 Still incomplete:
 - The native engine has not yet been compiled and exercised in a packaged desktop build in this workspace. The model archive digest is pinned but not cryptographically signed by the upstream maintainer.
-- The current VoiceDirector is an initial typed cue policy, not yet a full bounded priority queue or complete conversational state machine.
+- VoiceDirector now has a bounded priority queue and typed cue priorities. A complete conversational state machine and voice-driven barge-in are still not implemented.
 - Voice-driven barge-in while TTS is speaking is not yet implemented. SPECORS currently waits for the spoken approval question to finish before opening the microphone, avoiding self-transcription but delaying interruption.
 - The Kokoro speaker is fixed to George. The voice pitch slider applies only to the system fallback; native Kokoro pitch is model-defined.
 - Offline playback after installation, voice quality, cancellation latency, memory use, and Windows/macOS/Linux runtime behavior still require real-device validation.
