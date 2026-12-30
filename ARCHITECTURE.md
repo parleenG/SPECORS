@@ -10,7 +10,7 @@ Keep prompt intelligence independent from desktop interaction. The intelligence 
 - **Frontend:** React + TypeScript + Vite.
 - **Native boundary:** Rust.
 - **Global activation:** Tauri global-shortcut plugin.
-- **Approved text handoff:** Tauri clipboard-manager plugin.
+- **Approved text handoff:** Enigo native keyboard input behind a Rust/Tauri approval command, with Tauri clipboard-manager as an explicit fallback.
 
 See [TECH_STACK.md](TECH_STACK.md) for decisions and trade-offs.
 
@@ -76,11 +76,43 @@ The original request is the source of truth.
 Use a layered approach:
 
 1. Official application APIs or supported extension points.
-2. Operating-system accessibility APIs.
-3. Clipboard-assisted transfer as a compatible fallback.
-4. Controlled keyboard input only when the target is positively identified and the user explicitly confirms the action.
+2. Operating-system accessibility APIs to identify an editable composer where available.
+3. Clipboard-assisted transfer as a compatibility path.
+4. Controlled keyboard input only when the target is positively identified, focus is restored and revalidated, and the user explicitly confirms insertion.
 
-A generic clipboard write is not considered proof of direct composer insertion. If the active target cannot be verified, do not type or paste into it.
+A generic clipboard write is not proof of direct composer insertion. If the active target or editable composer cannot be verified, do not type or paste into it.
+
+### 6.1 Target snapshot and insertion gate
+
+The desktop shell captures the foreground target before showing the non-focusable overlay. The snapshot includes application identity, process identity, and a stable window identity where the operating system provides one. When no stable window identity exists, matching requires an exact, non-empty window-title match as well as application and process identity.
+
+The snapshot is evidence for a later check, not proof that a text composer is focused. The current native insertion slice verifies the foreground application and window immediately before typing, but does not yet introspect the target application's internal editor field. The user must select the intended prompt composer before activating SPECORS. A future accessibility adapter may add composer-level verification.
+
+Immediately before any insertion attempt, the native adapter must:
+
+- confirm the snapshot still matches the foreground application and window;
+- confirm the target is not SPECORS itself;
+- require explicit user approval for the prepared prompt;
+- abort if focus, target identity, or native input permissions are uncertain;
+- type text only into the still-focused window;
+- never press Enter, click Send, or otherwise submit the prompt.
+
+### 6.2 Platform adapters and capability reporting
+
+Expose one shared insertion interface, backed by platform-specific implementations. Each adapter reports its capability state rather than claiming universal support.
+
+- **Windows:** use supported native window and accessibility APIs; verify foreground identity immediately before insertion.
+- **macOS:** require the relevant Accessibility permission for controlled input. Tauri documents that a window already focused cannot simply be unfocused by changing its focusable flag, so the overlay must remain non-focusable from creation and runtime behavior must be verified.
+- **Linux:** distinguish X11 from Wayland. Keyboard simulation support and desktop security policies differ; Wayland support must be treated as experimental or unavailable unless the active portal/compositor path is verified.
+- **Fallback:** preserve the approved prompt in SPECORS and offer an explicit copy action. A clipboard fallback is not reported as successful direct insertion.
+
+Clipboard-assisted insertion must preserve and restore the user's previous clipboard contents where the platform permits. If restoration cannot be verified, disclose that limitation and avoid silently overwriting clipboard data.
+
+### 6.3 Current native insertion boundary
+
+The current milestone includes Enigo-based native text insertion after explicit approval. It revalidates the captured foreground application/window both before and after native input initialization, immediately before sending text. This reduces the focus-change window but cannot make OS-level focus switching atomic. The implementation does not inspect the target application's internal composer, restore focus, or guarantee compatibility with every desktop environment.
+
+Treat Enigo as a platform input adapter, not proof of universal support. Keep platform capability reporting explicit and add OS-specific runtime validation before claiming support. macOS Accessibility permissions and Linux X11/Wayland differences must be handled and tested. If native input is unavailable or target identity changes, fail closed and preserve the prompt for explicit manual copy.
 
 ## 7. Data flow and trust boundaries
 
@@ -101,4 +133,4 @@ A generic clipboard write is not considered proof of direct composer insertion. 
 
 ## 9. Current implementation boundary
 
-The Phase 1 prototype establishes the desktop shell, global activation, and clipboard handoff. Prompt transformation, voice capture, target-specific composer detection, and direct insertion are not implemented in this foundation milestone.
+The current branch includes the desktop shell, global activation, non-focusable overlay, local AudioWorklet capture, Whisper transcription, spoken approval, and an initial Enigo insertion adapter. The adapter revalidates the external window identity but does not verify the internal composer field or restore focus. It must remain capability-limited until runtime-tested on each supported OS. Linux Wayland is not a verified universal target. Prompt transformation remains deterministic and does not yet use a local semantic language model.

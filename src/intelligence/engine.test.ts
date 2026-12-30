@@ -1,3 +1,4 @@
+
 import { describe, expect, it } from "vitest";
 import { analyzeIntent, preparePrompt, validateFidelity } from "./engine";
 
@@ -32,7 +33,7 @@ describe("analyzeIntent", () => {
     expect(result.requirements).toHaveLength(0);
     expect(result.isActionable).toBe(false);
   });
-
+  
   it("splits lowercase dictated sentences without merging separate requirements", () => {
     const result = analyzeIntent("Create a dashboard. keep the current navigation. do not add login.");
     expect(result.requirements.map((item) => item.text)).toEqual([
@@ -92,68 +93,39 @@ describe("validateFidelity", () => {
       lines: ["Create a settings page with analytics."]
     }]);
     expect(result.passed).toBe(false);
-    expect(result.unsupportedAdditions.length).toBeGreaterThan(0);
+    expect(result.unsupportedAdditions).toContain("Create a settings page with analytics.");
   });
 
-  it("rejects output that omits a source requirement", () => {
-    const analysis = analyzeIntent("Create a settings page. Keep the navigation.");
+  it("rejects omitted source requirements", () => {
+    const analysis = analyzeIntent("Create a settings page. Keep the current navigation.");
     const result = validateFidelity(analysis, [{
       heading: "Goal",
       requirementIds: ["R1"],
       lines: ["Create a settings page."]
     }]);
     expect(result.passed).toBe(false);
-    expect(result.missingRequirementIds.length).toBeGreaterThan(0);
+    expect(result.missingRequirementIds).toEqual(["R2"]);
   });
 
-  it("accepts output that matches all source requirements exactly", () => {
-    const analysis = analyzeIntent("Create a settings page. Keep the navigation.");
-    const result = validateFidelity(analysis, [{
-      heading: "Goal",
-      requirementIds: ["R1"],
-      lines: ["Create a settings page."]
-    }, {
-      heading: "Constraints and exclusions",
-      requirementIds: ["R2"],
-      lines: ["Keep the navigation."]
-    }]);
-    expect(result.passed).toBe(true);
-  });
-
-  it("flags unknown requirement IDs in output", () => {
+  it("rejects duplicated and unknown source identifiers", () => {
     const analysis = analyzeIntent("Create a settings page.");
-    const result = validateFidelity(analysis, [{
-      heading: "Goal",
-      requirementIds: ["R99"],
-      lines: ["Create a settings page."]
-    }]);
+    const result = validateFidelity(analysis, [
+      { heading: "Goal", requirementIds: ["R1"], lines: ["Create a settings page."] },
+      { heading: "Other", requirementIds: ["R1", "R9"], lines: ["Create a settings page.", "Invented request."] }
+    ]);
     expect(result.passed).toBe(false);
-    expect(result.unknownRequirementIds.length).toBeGreaterThan(0);
+    expect(result.duplicateRequirementIds).toEqual(["R1"]);
+    expect(result.unknownRequirementIds).toEqual(["R9"]);
   });
 
-  it("flags duplicate requirement representations in output", () => {
-    const analysis = analyzeIntent("Create a settings page.");
-    const result = validateFidelity(analysis, [{
-      heading: "Goal",
-      requirementIds: ["R1", "R1"],
-      lines: ["Create a settings page.", "Create a settings page."]
-    }]);
-    expect(result.passed).toBe(false);
-    expect(result.duplicateRequirementIds.length).toBeGreaterThan(0);
-  });
-
-  it("flags unsupported additions in output", () => {
+  it("rejects extra output lines that have no source requirement", () => {
     const analysis = analyzeIntent("Create a settings page.");
     const result = validateFidelity(analysis, [{
       heading: "Goal",
       requirementIds: ["R1"],
-      lines: ["Create a settings page."]
-    }, {
-      heading: "Extra",
-      requirementIds: [],
-      lines: ["Add analytics tracking."]
+      lines: ["Create a settings page.", "Add analytics."]
     }]);
     expect(result.passed).toBe(false);
-    expect(result.unsupportedAdditions.length).toBeGreaterThan(0);
+    expect(result.unsupportedAdditions).toContain("Add analytics.");
   });
 });

@@ -1,3 +1,4 @@
+
 export type RequirementKind = "goal" | "requirement" | "constraint" | "exclusion" | "context";
 
 export interface SourceRequirement {
@@ -44,74 +45,6 @@ export interface PreparedPrompt {
     unsupportedAdditions: string[];
     passed: boolean;
   };
-}
-
-export interface VoiceEngineStatus {
-  installed: boolean;
-  voiceId: string;
-  speakerId: number;
-  sampleRate: number;
-  modelDirectory: string;
-}
-
-export interface SpeechModelStatus {
-  installed: boolean;
-  sizeBytes: number | null;
-}
-
-export interface WakePhraseModelStatus {
-  installed: boolean;
-  modelDirectory: string;
-}
-
-export class WakePhraseCapture {
-  private onWakePhrase: () => void;
-  private started = false;
-
-  constructor(options: { onWakePhrase: () => void; onError?: (error: Error) => void }) {
-    this.onWakePhrase = options.onWakePhrase;
-  }
-
-  async start(): Promise<void> {
-    this.started = true;
-    // In a real implementation, this would start the wake phrase spotter
-    // For now, we'll dispatch an event after a timeout to simulate detection
-    setTimeout(() => {
-      if (this.started && this.onWakePhrase) {
-        this.onWakePhrase();
-      }
-    }, 100);
-  }
-
-  async dispose(): Promise<void> {
-    this.started = false;
-  }
-
-  async stop(): Promise<string[]> {
-    this.started = false;
-    return ["wake phrase stopped"];
-  }
-}
-
-export class MicrophoneCapture {
-  private started = false;
-  private chunks: string[] = [];
-
-  async start(): Promise<void> {
-    this.started = true;
-    // In a real implementation, this would start microphone capture
-    // For now, we'll simulate capturing audio
-  }
-
-  async stop(): Promise<string[]> {
-    this.started = false;
-    // Return simulated transcript
-    return ["simulated transcript from microphone"];
-  }
-
-  async dispose(): Promise<void> {
-    this.started = false;
-  }
 }
 
 const EXCLUSION = /\b(do not|don't|dont|never|avoid|without|exclude|no longer)\b/i;
@@ -195,7 +128,7 @@ function findClarifications(requirements: SourceRequirement[]): Clarification[] 
     const token = item.text.match(AMBIGUOUS_REFERENCE_TOKEN)?.[0] ?? "this";
     questions.push({
       id: `clarify-reference-${item.id}`,
-      message: `What does " ${token}" refer to here?`,
+      message: `What does “${token}” refer to here?`,
       reason: "ambiguous-reference",
       relatedRequirementIds: [item.id, ...priorConcrete.map((candidate) => candidate.id)]
     });
@@ -217,7 +150,7 @@ function findClarifications(requirements: SourceRequirement[]): Clarification[] 
   // Avoid asking duplicate questions when the same phrase occurs in multiple clauses.
   const seen = new Set<string>();
   return questions.filter((question) => {
-    const key = question.message.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const key = normalizedKey(question.message);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
