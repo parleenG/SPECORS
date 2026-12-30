@@ -260,53 +260,87 @@ export function validateFidelity(analysis: IntentAnalysis, sections: PromptSecti
   };
 }
 
+
+function buildStructuredBrief(input: string): PromptSection[] {
+  const lower = input.toLocaleLowerCase();
+  const ids = ["R1"];
+  const sections: PromptSection[] = [];
+  const add = (heading: string, lines: string[]) => {
+    const clean = [...new Set(lines.filter(Boolean))];
+    if (clean.length) sections.push({ heading, requirementIds: ids, lines: clean });
+  };
+  if (/\b(game|gaming)\b/.test(lower)) {
+    const quality = /\b(aaa|triple[- ]a)\b/.test(lower) ? "AAA-quality " : "";
+    const world = /\bopen[- ]world\b/.test(lower) ? "open-world " : "";
+    const dimension = /\b3d\b/.test(lower) ? "3D " : "";
+    add("Core objective", ["Create an " + quality + world + dimension + "game."]);
+    if (/\b(photorealistic|photo realistic|hyper realistic|hyperrealistic)\b/.test(lower)) add("Visual direction", ["Target highly realistic, photorealistic 3D visuals."]);
+    const simulation: string[] = [];
+    if (/\bweather|rain|snow|storm|climate\b/.test(lower)) simulation.push("Simulate realistic weather and its visual effects.");
+    if (/\bphysics|physic|gravity|collision\b/.test(lower)) simulation.push("Include realistic physics.");
+    add("World simulation", simulation);
+    const setting: string[] = [];
+    if (/\bmultiverse|multiple universes|alternate universes\b/.test(lower)) setting.push("Include multiverse elements.");
+    if (/\balien|extraterrestrial\b/.test(lower)) setting.push("Include aliens.");
+    add("World and inhabitants", setting);
+    if (/\brare|super rare|ultra rare|extremely rare\b/.test(lower)) add("Exploration and discoveries", ["Place rare and super-rare items throughout the game world."]);
+    if (/\b(building|build things|craft|construct)\b/.test(lower)) add("Purpose of rare items", ["Rare items should help users build or construct things in the app."]);
+    return sections;
+  }
+  const fragments = input.replace(/\r\n?/g, " ").split(/[;,.\n]+/).map((part) => part.trim().replace(/^(and|also|plus|with|including|add)\s+/i, "")).filter((part) => part.length > 2);
+  const buckets: Array<[string, RegExp]> = [
+    ["Primary objective", /\b(build|create|make|develop|design|implement|fix|improve)\b/i],
+    ["Interface and experience", /\b(ui|ux|interface|layout|navigation|responsive|screen|page|design|visual)\b/i],
+    ["Application behaviour", /\b(feature|workflow|button|form|search|filter|upload|download|notification|function)\b/i],
+    ["Data and integrations", /\b(database|data|api|integrat|sync|storage|backend|authentication|login)\b/i],
+    ["Quality attributes", /\b(performance|fast|secure|security|accessible|accessibility|reliable|scalable|test)\b/i],
+    ["Constraints and exclusions", /\b(do not|don't|never|without|keep|preserve|retain|must|only)\b/i]
+  ];
+  for (const fragment of fragments) {
+    const heading = buckets.find(([, pattern]) => pattern.test(fragment))?.[0] ?? "Additional requirements";
+    const group = sections.find((section) => section.heading === heading);
+    const line = fragment[0].toLocaleUpperCase() + fragment.slice(1) + ".";
+    if (group) group.lines.push(line);
+    else sections.push({ heading, requirementIds: ids, lines: [line] });
+  }
+  if (!sections.length) add("User request", [input.trim()]);
+  return sections;
+}
+
 export function preparePrompt(input: string): PreparedPrompt {
   const analysis = analyzeIntent(input);
   const grouped = new Map<string, SourceRequirement[]>();
-
   for (const requirement of analysis.requirements) {
     const heading = sectionFor(requirement.kind);
     const group = grouped.get(heading) ?? [];
     group.push(requirement);
     grouped.set(heading, group);
   }
-
   const sections: PromptSection[] = Array.from(grouped.entries()).map(([heading, items]) => ({
-    heading,
-    requirementIds: items.map((item) => item.id),
-    lines: items.map((item) => item.text)
+    heading, requirementIds: items.map((item) => item.id), lines: items.map((item) => item.text)
   }));
-
   const fidelity = validateFidelity(analysis, sections);
+  const brief = buildStructuredBrief(input, analysis);
   const lines = [
-    "Act as a senior implementation partner. Understand the complete objective before proposing or making changes.",
+    "Act as a senior software engineer. Turn the user's informal brief into an implementation-ready technical specification.",
     "",
-    "Primary objective:",
-    analysis.goal ?? "Use the complete request below as the objective.",
+    "Structured engineering brief:",
+    ...brief.flatMap((section) => ["", section.heading + ":", ...section.lines.map((line) => "- " + line)]),
     "",
-    "Additional explicit requirements and constraints:",
-    ...sections.filter((section) => section.heading !== "Goal").flatMap((section) => ["", `${section.heading}:`, ...section.lines.map((line) => `- ${line}`)]),
-    "The objective and requirements above define the complete user-requested scope.",
+    "Original request (source of truth; use to preserve meaning, not to repeat verbatim):",
+    input.trim(),
     "",
-    "Interpretation and execution rules:",
-    "- Translate the user's natural-language objective into clear, technically precise instructions. Do not merely copy the request and call it a completed prompt.",
-    "- Preserve every explicitly requested feature, quality target, constraint, exclusion, and relationship between requirements.",
-    "- Do not add product features, scope, technologies, platforms, architecture, or commitments that the user did not request.",
-    "- Do not ask the user to repeat, confirm, or choose something they have already specified.",
-    "- Inspect the existing project and its established stack before asking about implementation details that the repository can answer.",
-    "- Use established project conventions for routine, reversible implementation choices. Do not interrupt the user for low-impact details.",
-    "- Ask one concise, specific question only when a genuinely material decision remains unresolved, cannot be determined from the project context, and would change the implementation substantially. Do not guess that decision.",
-    "- If no such blocker exists, proceed with the request rather than generating a questionnaire.",
-    "- Turn broad quality descriptions into clear, testable acceptance criteria only when those criteria are directly implied by the user's words. Do not use quality adjectives as empty marketing language.",
+    "Engineering instructions:",
+    "- Organise fragmented, mumbled, repetitive, or grammatically rough input into a coherent technical brief.",
+    "- Correct grammar, remove filler and duplication, combine related ideas, and use standard software-engineering terminology.",
+    "- Make the result independently understandable and actionable; do not merely rephrase each fragment or copy the original as the main output.",
+    "- Preserve every stated feature, quality target, constraint, exclusion, and relationship, including why an item or feature is wanted when the user states its purpose.",
+    "- Do not invent features, technologies, platforms, architecture, numerical targets, or implementation details.",
+    "- Inspect the existing project and infer routine implementation choices from its code and conventions.",
+    "- Never ask the user to repeat information already provided. Ask at most one focused question only for a consequential unresolved decision.",
+    "- If no consequential ambiguity blocks progress, proceed without a questionnaire.",
     "",
-    "Before finishing, check the proposed instructions against the complete source request. Report any unresolved material ambiguity separately; never silently omit or reinterpret it."
+    "Validate the structured brief against the original request. Flag only material meaning that cannot safely be inferred."
   ];
-
-  return {
-    original: input,
-    prompt: lines.join("\n").trim(),
-    analysis,
-    sections,
-    fidelity
-  };
+  return { original: input, prompt: lines.join("\n").trim(), analysis, sections, fidelity };
 }
