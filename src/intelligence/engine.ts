@@ -279,10 +279,26 @@ export function preparePrompt(input: string): PreparedPrompt {
 
   const fidelity = validateFidelity(analysis, sections);
   const lines = [
-    "Please work from the request below. Preserve its intent and scope.",
+    "Act as a senior implementation partner. Understand the complete objective before proposing or making changes.",
+    "",
+    "Primary objective:",
+    analysis.goal ?? "Use the complete request below as the objective.",
+    "",
+    "User request (source of truth):",
     ...sections.flatMap((section) => ["", `${section.heading}:`, ...section.lines.map((line) => `- ${line}`)]),
     "",
-    "Do not introduce requirements that are not stated above. If a material detail is unclear, ask before making assumptions."
+    "Interpretation and execution rules:",
+    "- Translate the user's natural-language objective into clear, technically precise instructions. Do not merely copy the request and call it a completed prompt.",
+    "- Preserve every explicitly requested feature, quality target, constraint, exclusion, and relationship between requirements.",
+    "- Do not add product features, scope, technologies, platforms, architecture, or commitments that the user did not request.",
+    "- Do not ask the user to repeat, confirm, or choose something they have already specified.",
+    "- Inspect the existing project and its established stack before asking about implementation details that the repository can answer.",
+    "- Use established project conventions for routine, reversible implementation choices. Do not interrupt the user for low-impact details.",
+    "- Ask one concise, specific question only when a genuinely material decision remains unresolved, cannot be determined from the project context, and would change the implementation substantially. Do not guess that decision.",
+    "- If no such blocker exists, proceed with the request rather than generating a questionnaire.",
+    "- Turn broad quality descriptions into clear, testable acceptance criteria only when those criteria are directly implied by the user's words. Do not use quality adjectives as empty marketing language.",
+    "",
+    "Before finishing, check the proposed instructions against the complete source request. Report any unresolved material ambiguity separately; never silently omit or reinterpret it."
   ];
 
   return {
