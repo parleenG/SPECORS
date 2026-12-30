@@ -89,6 +89,18 @@ fn validate_loopback_model_url(base_url: &str) -> Result<reqwest::Url, String> {
     Ok(url)
 }
 
+fn local_model_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        // Prompt text must never leave loopback through a configured system proxy.
+        .no_proxy()
+        // A loopback server must not be able to redirect prompt content to a remote host.
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(120))
+        .build()
+        .map_err(|error| format!("Could not initialize local model client: {error}"))
+}
+
 fn local_model_chat(request: LocalModelChatRequest) -> Result<String, String> {
     if request.model.trim().is_empty()
         || request.model.len() > 200
@@ -100,11 +112,7 @@ fn local_model_chat(request: LocalModelChatRequest) -> Result<String, String> {
     let mut url = validate_loopback_model_url(&request.base_url)?;
     let base_path = url.path().trim_end_matches('/').to_string();
     url.set_path(&format!("{base_path}/v1/chat/completions"));
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|error| format!("Could not initialize local model client: {error}"))?;
+    let client = local_model_client()?;
     let response = client.post(url)
         .json(&serde_json::json!({
             "model": request.model,
@@ -555,6 +563,44 @@ mod audio_spool_tests {
     #[test]
     fn audio_spool_rejects_overflowing_pending_byte_counts() {
         assert!(ensure_audio_spool_capacity(u64::MAX, 1).is_err());
+    }
+
+    #[test]
+    fn local_model_client_does_not_follow_redirects() {
+        use std::{
+            io::{Read, Write},
+            net::TcpListener,
+            thread,
+        };
+
+        let destination = TcpListener::bind("127.0.0.1:0").unwrap();
+        destination.set_nonblocking(true).unwrap();
+        let destination_address = destination.local_addr().unwrap();
+
+        let redirector = TcpListener::bind("127.0.0.1:0").unwrap();
+        let redirector_address = redirector.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = redirector.accept().unwrap();
+            let mut request = [0_u8; 1024];
+            let _ = stream.read(&mut request);
+            write!(
+                stream,
+                "HTTP/1.1 302 Found\\r\\nLocation: http://{destination_address}/collect\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n"
+            )
+            .unwrap();
+        });
+
+        let response = local_model_client()
+            .unwrap()
+            .get(format!("http://{redirector_address}/"))
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 302);
+        server.join().unwrap();
+        assert!(matches!(
+            destination.accept(),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock
+        ));
     }
 
     #[test]
