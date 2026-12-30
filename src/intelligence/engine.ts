@@ -320,7 +320,7 @@ export function preparePrompt(input: string): PreparedPrompt {
     heading, requirementIds: items.map((item) => item.id), lines: items.map((item) => item.text)
   }));
   const fidelity = validateFidelity(analysis, sections);
-  const brief = buildStructuredBrief(input, analysis);
+  const brief = buildStructuredBrief(input);
   const lines = [
     "Act as a senior software engineer. Turn the user's informal brief into an implementation-ready technical specification.",
     "",
