@@ -544,7 +544,8 @@ pub fn run() {
 #[cfg(test)]
 mod audio_spool_tests {
     use super::{
-        ensure_audio_spool_capacity, validate_loopback_model_url, MAX_PENDING_AUDIO_BYTES,
+        ensure_audio_spool_capacity, local_model_client, validate_loopback_model_url,
+        MAX_PENDING_AUDIO_BYTES,
     };
 
     #[test]
