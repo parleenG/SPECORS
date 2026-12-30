@@ -29,6 +29,7 @@ The app does not download, bundle, launch, or manage semantic models yet. Server
 - Prompt content is sent only to the configured loopback endpoint by the native desktop process.
 - Non-loopback and HTTPS endpoints are intentionally rejected by this local-only bridge.
 - The Rust command applies request-size, response-size, and timeout limits.
+- The native HTTP client disables system proxies and automatic redirects, so prompt content cannot be forwarded through a configured proxy or redirected to a non-loopback destination.
 - No API key or cloud credential is accepted by this bridge.
 - The semantic output does not bypass source requirement IDs or the verifier.
 - A verifier approval is not a guarantee. High-risk or ambiguous changes must remain in source wording or be clarified.
