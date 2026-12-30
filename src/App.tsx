@@ -702,8 +702,8 @@ export default function App() {
       const selectedEngineer = engineerModel && models.includes(engineerModel) ? engineerModel : models[0] || "";
       const selectedVerifier = verifierModel && models.includes(verifierModel) && verifierModel !== selectedEngineer
         ? verifierModel : models.find((model) => model !== selectedEngineer) || "";
-      if (!engineerModel && selectedEngineer) { setEngineerModel(selectedEngineer); localStorage.setItem("specors-engineer-model", selectedEngineer); }
-      if (!verifierModel && selectedVerifier) { setVerifierModel(selectedVerifier); localStorage.setItem("specors-verifier-model", selectedVerifier); }
+      if (engineerModel !== selectedEngineer) { setEngineerModel(selectedEngineer); localStorage.setItem("specors-engineer-model", selectedEngineer); }
+      if (verifierModel !== selectedVerifier) { setVerifierModel(selectedVerifier); localStorage.setItem("specors-verifier-model", selectedVerifier); }
       setModelDiscoveryMessage(`${models.length} local model${models.length === 1 ? "" : "s"} found. Select two different models.`);
     } catch (error) {
       setLocalModels([]);
@@ -716,9 +716,10 @@ export default function App() {
     if (!semanticEnabled || !isTauri() || !deterministic.analysis.isActionable || !deterministic.fidelity.passed) return deterministic;
     const config: LocalSemanticConfig = { baseUrl: semanticUrl, engineerModel, verifierModel };
     const refined = await refineWithIndependentLocalVerifier(deterministic.analysis, config);
-    if (refined.status === "ready") return applySemanticSections(deterministic, refined.sections);
-    setNotice(`Local semantic refinement unavailable (${refined.reason}). The request is preserved in deterministic mode; no model rewrite was applied.`);
-    return deterministic;
+    if (refined.status === "ready") {
+      return { ...applySemanticSections(deterministic, refined.sections), semanticRefinement: { status: "applied" } };
+    }
+    return { ...deterministic, semanticRefinement: { status: "fallback", reason: refined.reason } };
   }
 
   async function prepareDraft() {
@@ -732,7 +733,13 @@ export default function App() {
     setPromptReviewConfirmed(false);
     promptReviewConfirmedRef.current = false;
     const needsClarification = result.analysis.clarifications.length > 0;
-    setNotice(needsClarification ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
+    setNotice(needsClarification
+      ? "A clarification is needed before this request is ready."
+      : result.semanticRefinement?.status === "fallback"
+        ? `Local semantic refinement unavailable (${result.semanticRefinement.reason}). This is the deterministic source-grounded prompt, not a model rewrite.`
+        : result.semanticRefinement?.status === "applied"
+          ? "Local semantic rewrite verified. Review the prepared prompt; nothing is transferred automatically."
+          : "Review the structured prompt below. Nothing is transferred automatically.");
     speakCue({ type: "prompt-ready", needsClarification });
   }
 
@@ -752,7 +759,11 @@ export default function App() {
     promptReviewConfirmedRef.current = false;
     setNotice(result.analysis.clarifications.length
       ? "One material detail is still unclear. Answer the focused question below; your original request is preserved."
-      : "Clarification incorporated. Review the updated technical brief.");
+      : result.semanticRefinement?.status === "fallback"
+        ? `Clarification incorporated, but semantic refinement is unavailable (${result.semanticRefinement.reason}). Review the deterministic source-grounded prompt.`
+        : result.semanticRefinement?.status === "applied"
+          ? "Clarification incorporated and the local semantic rewrite passed verification. Review the updated technical brief."
+          : "Clarification incorporated. Review the updated technical brief.");
     if (result.analysis.clarifications.length > 0) speakCue({ type: "clarification-needed" });
     else speakCue({ type: "prompt-ready", needsClarification: false });
   }

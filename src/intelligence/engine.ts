@@ -36,6 +36,7 @@ export interface PreparedPrompt {
   prompt: string;
   analysis: IntentAnalysis;
   sections: PromptSection[];
+  semanticRefinement?: { status: "applied" | "fallback"; reason?: string };
   fidelity: {
     sourceRequirementCount: number;
     representedRequirementCount: number;

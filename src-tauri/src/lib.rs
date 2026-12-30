@@ -175,21 +175,30 @@ fn local_model_list(base_url: String) -> Result<Vec<String>, String> {
         .map_err(|error| format!("Could not reach the local model server: {error}"))?
         .error_for_status()
         .map_err(|error| format!("Local model server returned an error: {error}"))?;
-    if response.content_length().is_some_and(|size| size > MAX_LOCAL_MODEL_LIST_BYTES as u64) {
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_LOCAL_MODEL_LIST_BYTES as u64)
+    {
         return Err("The local model list exceeded the allowed size.".into());
     }
     let mut limited = response.take(MAX_LOCAL_MODEL_LIST_BYTES as u64 + 1);
     let mut bytes = Vec::new();
-    limited.read_to_end(&mut bytes)
+    limited
+        .read_to_end(&mut bytes)
         .map_err(|error| format!("Could not read the local model list: {error}"))?;
     if bytes.len() > MAX_LOCAL_MODEL_LIST_BYTES {
         return Err("The local model list exceeded the allowed size.".into());
     }
     let payload: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| "The local model server returned invalid JSON.".to_string())?;
-    let data = payload.get("data").and_then(serde_json::Value::as_array)
-        .ok_or_else(|| "The local model server did not return an OpenAI-compatible model list.".to_string())?;
-    let mut models = data.iter()
+    let data = payload
+        .get("data")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            "The local model server did not return an OpenAI-compatible model list.".to_string()
+        })?;
+    let mut models = data
+        .iter()
         .filter_map(|item| item.get("id").and_then(serde_json::Value::as_str))
         .map(str::trim)
         .filter(|id| !id.is_empty() && id.len() <= 200)
