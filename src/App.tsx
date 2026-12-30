@@ -94,6 +94,9 @@ export default function App() {
   const [semanticUrl, setSemanticUrl] = useState(() => localStorage.getItem("specors-local-model-url") || "http://127.0.0.1:1234");
   const [engineerModel, setEngineerModel] = useState(() => localStorage.getItem("specors-engineer-model") || "");
   const [verifierModel, setVerifierModel] = useState(() => localStorage.getItem("specors-verifier-model") || "");
+  const [localModels, setLocalModels] = useState<string[]>([]);
+  const [modelDiscoveryMessage, setModelDiscoveryMessage] = useState("");
+  const [isDiscoveringModels, setIsDiscoveringModels] = useState(false);
   const [clarificationAnswer, setClarificationAnswer] = useState("");
   const [activeTarget, setActiveTarget] = useState<TargetSnapshot | null>(null);
   const activeTargetRef = useRef<TargetSnapshot | null>(null);
@@ -686,12 +689,43 @@ export default function App() {
     else if (voiceState !== "thinking") void startCapture();
   }
 
+  async function discoverLocalModels() {
+    if (!isTauri()) {
+      setModelDiscoveryMessage("Model discovery is available in the desktop app.");
+      return;
+    }
+    setIsDiscoveringModels(true);
+    setModelDiscoveryMessage("Checking the local model server…");
+    try {
+      const models = await invoke<string[]>("local_semantic_list_models", {
+        request: { baseUrl: semanticUrl }
+      });
+      setLocalModels(models);
+      if (!engineerModel && models[0]) {
+        setEngineerModel(models[0]);
+        localStorage.setItem("specors-engineer-model", models[0]);
+      }
+      const verifier = models.find((model) => model !== engineerModel && model !== models[0]);
+      if (!verifierModel && verifier) {
+        setVerifierModel(verifier);
+        localStorage.setItem("specors-verifier-model", verifier);
+      }
+      setModelDiscoveryMessage(`${models.length} local model${models.length === 1 ? "" : "s"} found. Select two different models.`);
+    } catch (error) {
+      setLocalModels([]);
+      setModelDiscoveryMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsDiscoveringModels(false);
+    }
+  }
+
   async function prepareRequest(input: string): Promise<PreparedPrompt> {
     const deterministic = preparePrompt(input);
     if (!semanticEnabled || !isTauri() || !deterministic.analysis.isActionable || !deterministic.fidelity.passed) return deterministic;
     const config: LocalSemanticConfig = { baseUrl: semanticUrl, engineerModel, verifierModel };
     const refined = await refineWithIndependentLocalVerifier(deterministic.analysis, config);
     if (refined.status === "ready") return applySemanticSections(deterministic, refined.sections);
+    setNotice(`Local semantic refinement unavailable (${refined.reason}). The request is preserved in deterministic mode; no model rewrite was applied.`);
     return deterministic;
   }
 
@@ -911,14 +945,24 @@ export default function App() {
             <small className="semantic-note">Model: sherpa-onnx English GigaSpeech Zipformer KWS. Standby is disabled by default. You can switch it off here at any time; dismissing a session returns to standby only while this setting remains enabled.</small>
           </div>
           <div className="semantic-settings">
-            <label className="setting-row"><span><b>Local semantic refinement</b><small>Optional. Requires a local OpenAI-compatible server and two different local models.</small></span><input type="checkbox" checked={semanticEnabled} onChange={(event) => { const enabled = event.target.checked; setSemanticEnabled(enabled); localStorage.setItem("specors-semantic-enabled", enabled ? "on" : "off"); }} /></label>
+            <label className="setting-row"><span><b>Local semantic refinement</b><small>Uses your local model server only. The deterministic source trace remains the handoff gate.</small></span><input type="checkbox" checked={semanticEnabled} onChange={(event) => { const enabled = event.target.checked; setSemanticEnabled(enabled); localStorage.setItem("specors-semantic-enabled", enabled ? "on" : "off"); }} /></label>
             <label className="setting-label" htmlFor="semantic-url">Local model server</label>
-            <input id="semantic-url" className="semantic-input" value={semanticUrl} onChange={(event) => { setSemanticUrl(event.target.value); localStorage.setItem("specors-local-model-url", event.target.value); }} placeholder="http://127.0.0.1:1234" />
-            <label className="setting-label" htmlFor="engineer-model">Engineering model ID</label>
-            <input id="engineer-model" className="semantic-input" value={engineerModel} onChange={(event) => { setEngineerModel(event.target.value); localStorage.setItem("specors-engineer-model", event.target.value); }} placeholder="Local model identifier" />
-            <label className="setting-label" htmlFor="verifier-model">Independent verifier model ID</label>
-            <input id="verifier-model" className="semantic-input" value={verifierModel} onChange={(event) => { setVerifierModel(event.target.value); localStorage.setItem("specors-verifier-model", event.target.value); }} placeholder="Different local model identifier" />
-            <small className="semantic-note">Only loopback HTTP endpoints are accepted. The verifier must use a different model ID. If either model is unavailable or verification is uncertain, SPECORS keeps the deterministic wording. Model downloads and server setup are not automated yet.</small>
+            <input id="semantic-url" className="semantic-input" value={semanticUrl} onChange={(event) => { setSemanticUrl(event.target.value); localStorage.setItem("specors-local-model-url", event.target.value); setLocalModels([]); setModelDiscoveryMessage(""); }} placeholder="http://127.0.0.1:1234" />
+            <button className="model-download-button semantic-discover-button" onClick={() => void discoverLocalModels()} disabled={isDiscoveringModels}>{isDiscoveringModels ? "Discovering…" : "Discover local models"}</button>
+            <label className="setting-label" htmlFor="engineer-model">Engineering model</label>
+            <select id="engineer-model" className="semantic-input" value={engineerModel} onChange={(event) => { setEngineerModel(event.target.value); localStorage.setItem("specors-engineer-model", event.target.value); }}>
+              <option value="">Select a local model</option>
+              {engineerModel && !localModels.includes(engineerModel) && <option value={engineerModel}>{engineerModel} · saved</option>}
+              {localModels.map((model) => <option key={model} value={model}>{model}</option>)}
+            </select>
+            <label className="setting-label" htmlFor="verifier-model">Independent verifier model</label>
+            <select id="verifier-model" className="semantic-input" value={verifierModel} onChange={(event) => { setVerifierModel(event.target.value); localStorage.setItem("specors-verifier-model", event.target.value); }}>
+              <option value="">Select a different local model</option>
+              {verifierModel && !localModels.includes(verifierModel) && <option value={verifierModel}>{verifierModel} · saved</option>}
+              {localModels.map((model) => <option key={model} value={model} disabled={model === engineerModel}>{model}</option>)}
+            </select>
+            {modelDiscoveryMessage && <small className="semantic-note" role="status">{modelDiscoveryMessage}</small>}
+            <small className="semantic-note">Only loopback HTTP endpoints are accepted. SPECORS never downloads a language model or sends your prompt to a cloud provider. If local refinement is unavailable or verification is uncertain, it keeps the original source-grounded prompt and reports the fallback.</small>
           </div>
           <button className="primary-button modal-done" onClick={() => setShowSettings(false)}>Done <Icon name="check" size={16}/></button>
         </section>
