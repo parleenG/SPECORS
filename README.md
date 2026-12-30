@@ -54,7 +54,7 @@ Run frontend checks:
 npm run check
 ```
 
-The prototype includes a typed draft surface, a global activation shortcut (`Ctrl/Cmd + Shift + Space`), and explicit clipboard handoff. It does not yet perform AI prompt transformation, voice transcription, or target-specific direct composer insertion.
+The desktop foundation now includes a first-launch welcome, a lightweight preferred-editor setup, a voice-first home screen, and a polished floating-pill interaction preview with idle, listening, understanding, and review states. The preview is intentionally honest: microphone capture, AI prompt transformation, active-app detection, and target-specific direct composer insertion are not connected yet. Typed requests can be copied unchanged to the clipboard. The global activation shortcut (`Ctrl/Cmd + Shift + Space`) opens the app window.
 
 ## Documentation
 

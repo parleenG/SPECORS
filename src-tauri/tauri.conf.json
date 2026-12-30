@@ -14,15 +14,13 @@
       {
         "label": "main",
         "title": "SPECORS",
-        "width": 520,
-        "height": 680,
-        "minWidth": 360,
-        "minHeight": 520,
+        "width": 1120,
+        "height": 780,
+        "minWidth": 720,
+        "minHeight": 620,
         "center": true,
         "resizable": true,
         "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
         "visible": true
       }
     ],
@@ -32,7 +30,16 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
-    "icon": []
+    "targets": [
+      "deb",
+      "rpm",
+      "msi",
+      "nsis",
+      "dmg"
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
   }
 }
