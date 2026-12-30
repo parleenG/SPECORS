@@ -94,6 +94,7 @@ export default function App() {
   const [semanticUrl, setSemanticUrl] = useState(() => localStorage.getItem("specors-local-model-url") || "http://127.0.0.1:1234");
   const [engineerModel, setEngineerModel] = useState(() => localStorage.getItem("specors-engineer-model") || "");
   const [verifierModel, setVerifierModel] = useState(() => localStorage.getItem("specors-verifier-model") || "");
+  const [clarificationAnswer, setClarificationAnswer] = useState("");
   const [activeTarget, setActiveTarget] = useState<TargetSnapshot | null>(null);
   const activeTargetRef = useRef<TargetSnapshot | null>(null);
   const preparedPromptRef = useRef<PreparedPrompt | null>(null);
@@ -709,6 +710,26 @@ export default function App() {
     speakCue({ type: "prompt-ready", needsClarification });
   }
 
+  async function applyClarificationAnswer() {
+    const current = preparedPromptRef.current;
+    const answer = clarificationAnswer.trim();
+    if (!current || !answer || current.analysis.clarifications.length === 0) return;
+    // Add the answer as context before the original request; never make the user rewrite it.
+    const combined = "Context supplied by the user: " + answer + ".\n" + current.original;
+    draftRef.current = combined;
+    setDraft(combined);
+    setClarificationAnswer("");
+    const result = await prepareRequest(combined);
+    preparedPromptRef.current = result;
+    setPreparedPrompt(result);
+    setPromptReviewConfirmed(false);
+    promptReviewConfirmedRef.current = false;
+    setNotice(result.analysis.clarifications.length
+      ? "One material detail is still unclear. Answer the focused question below; your original request is preserved."
+      : "Clarification incorporated. Review the updated technical brief.");
+    speakCue({ type: result.analysis.clarifications.length ? "clarification-needed" : "prompt-ready", needsClarification: result.analysis.clarifications.length > 0 });
+  }
+
   async function copyRequest() {
     const prompt = preparedPromptRef.current;
     if (!prompt || !canRequestHandoff({ reviewConfirmed: promptReviewConfirmedRef.current, fidelityPassed: prompt.fidelity.passed, actionable: prompt.analysis.isActionable, clarificationCount: prompt.analysis.clarifications.length })) {
@@ -823,7 +844,9 @@ export default function App() {
           {preparedPrompt.analysis.clarifications.length > 0 ? <div className="clarification-list">
             <strong>One detail needs your attention</strong>
             {preparedPrompt.analysis.clarifications.map((item) => <p key={item.id}>{item.message}</p>)}
-            <small>SPECORS will not guess or expand your request. Edit your wording above to resolve this before handoff.</small>
+            <small>Answer only the question below; you do not need to rewrite or repeat your original request.</small>
+            <textarea className="prepared-prompt prepared-prompt-editor" aria-label="Answer the clarification" placeholder="Add only the missing detail..." rows={2} value={clarificationAnswer} onChange={(event) => setClarificationAnswer(event.target.value)} />
+            <div className="input-panel-bottom"><span>Your original request stays intact.</span><button className="secondary-button" onClick={applyClarificationAnswer} disabled={!clarificationAnswer.trim()}>Apply answer <Icon name="arrow" size={15}/></button></div>
           </div> : <textarea
             className="prepared-prompt prepared-prompt-editor"
             aria-label="Edit prepared prompt"
