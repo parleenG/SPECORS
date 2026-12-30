@@ -254,10 +254,10 @@ export default function App() {
 
   const stateLabel = useMemo(() => ({
     idle: "Ready when you are",
-    listening: "Listening locally · pauses never end your session",
+    listening: "Listening locally · pause completes transcription for review",
     thinking: "Transcribing on this device",
     confirming: "Waiting for your permission to insert",
-    review: "Transcript ready · review before preparing",
+    review: "Prompt prepared · review and confirm before handoff",
   }[voiceState]), [voiceState]);
 
   function stopVoicePlayback() {
