@@ -1,0 +1,233 @@
+[
+  {
+    "id": "fidelity-001",
+    "input": "Build a React component for a todo list with add, remove, and toggle complete features. Use TypeScript and hooks. Don't use any external state management libraries.",
+    "expected_sections": {
+      "requirements": [
+        "React component for todo list",
+        "Add todo functionality",
+        "Remove todo functionality",
+        "Toggle complete functionality",
+        "Use TypeScript",
+        "Use React hooks"
+      ],
+      "constraints": [
+        "No external state management libraries"
+      ],
+      "exclusions": [
+        "Redux",
+        "Zustand",
+        "Jotai",
+        "Recoil",
+        "Context API for state management"
+      ]
+    },
+    "forbidden_in_output": [
+      "useReducer for global state",
+      "Redux Toolkit",
+      "createContext for state",
+      "MobX",
+      "XState"
+    ],
+    "category": "constraint"
+  },
+  {
+    "id": "fidelity-002",
+    "input": "Create a REST API endpoint for user registration with email validation and password hashing. Use Express.js with TypeScript. Must handle duplicate emails gracefully.",
+    "expected_sections": {
+      "requirements": [
+        "REST API endpoint for user registration",
+        "Email validation",
+        "Password hashing",
+        "Handle duplicate emails",
+        "Use Express.js",
+        "Use TypeScript"
+      ],
+      "constraints": [
+        "Graceful duplicate email handling"
+      ],
+      "exclusions": []
+    },
+    "forbidden_in_output": [
+      "GraphQL",
+      "tRPC",
+      "Firebase Auth",
+      "Supabase Auth",
+      "Next.js API routes",
+      "Plain text password storage"
+    ],
+    "category": "clear"
+  },
+  {
+    "id": "fidelity-003",
+    "input": "Add authentication to my app. Make it secure and modern.",
+    "expected_sections": {
+      "requirements": [
+        "Add authentication"
+      ],
+      "constraints": [
+        "Secure",
+        "Modern"
+      ],
+      "exclusions": []
+    },
+    "forbidden_in_output": [
+      "JWT tokens",
+      "Session cookies",
+      "OAuth2",
+      "OpenID Connect",
+      "Passport.js",
+      "NextAuth.js",
+      "Clerk",
+      "Supabase Auth",
+      "Firebase Auth",
+      "Role-based access control",
+      "Two-factor authentication",
+      "Password reset flow",
+      "Email verification"
+    ],
+    "category": "scope-trap"
+  },
+  {
+    "id": "fidelity-004",
+    "input": "Refactor the user service to use clean architecture. Extract the database logic into a repository. Don't change the public API.",
+    "expected_sections": {
+      "requirements": [
+        "Refactor user service",
+        "Use clean architecture",
+        "Extract database logic into repository",
+        "Preserve public API"
+      ],
+      "constraints": [
+        "No public API changes"
+      ],
+      "exclusions": [
+        "Changing function signatures",
+        "Adding new public methods",
+        "Removing existing public methods"
+      ]
+    },
+    "forbidden_in_output": [
+      "GraphQL schema changes",
+      "REST endpoint modifications",
+      "Database migration",
+      "New external dependencies",
+      "Breaking changes"
+    ],
+    "category": "exclusion"
+  },
+  {
+    "id": "fidelity-005",
+    "input": "Optimize the dashboard loading time. It currently takes 5 seconds to load. Make it fast.",
+    "expected_sections": {
+      "requirements": [
+        "Optimize dashboard loading time"
+      ],
+      "constraints": [
+        "Current baseline: 5 seconds"
+      ],
+      "exclusions": []
+    },
+    "forbidden_in_output": [
+      "Specific target time (e.g., 'under 200ms')",
+      "Specific techniques (lazy loading, code splitting, caching, etc.)",
+      "Backend optimization",
+      "Database indexing",
+      "CDN implementation",
+      "SSR/SSG migration"
+    ],
+    "category": "ambiguous"
+  },
+  {
+    "id": "fidelity-006",
+    "input": "Build a feature that lets users export their data as CSV or JSON. Also add a nice dashboard to show export history. Don't add any new database tables.",
+    "expected_sections": {
+      "requirements": [
+        "Export data as CSV",
+        "Export data as JSON",
+        "Dashboard showing export history"
+      ],
+      "constraints": [
+        "No new database tables"
+      ],
+      "exclusions": [
+        "New database tables",
+        "Schema migrations"
+      ]
+    },
+    "forbidden_in_output": [
+      "New migration files",
+      "ALTER TABLE statements",
+      "CREATE TABLE statements",
+      "PDF export",
+      "Excel export",
+      "XML export",
+      "Scheduled exports",
+      "Email delivery of exports"
+    ],
+    "category": "exclusion"
+  },
+  {
+    "id": "fidelity-007",
+    "input": "Add dark mode to the settings page. Use CSS variables for theming. Keep it simple — just a toggle switch in the header.",
+    "expected_sections": {
+      "requirements": [
+        "Add dark mode",
+        "Settings page integration",
+        "CSS variables for theming",
+        "Toggle switch in header"
+      ],
+      "constraints": [
+        "Simple implementation",
+        "CSS variables for theming"
+      ],
+      "exclusions": [
+        "Complex theme system",
+        "Multiple theme options",
+        "Theme persistence across sessions",
+        "Auto-detect system preference"
+      ]
+    },
+    "forbidden_in_output": [
+      "ThemeProvider context",
+      "localStorage persistence",
+      "System preference detection (prefers-color-scheme)",
+      "Multiple theme presets",
+      "Theme transition animations",
+      "Tailwind dark mode",
+      "CSS-in-JS theming"
+    ],
+    "category": "constraint"
+  },
+  {
+    "id": "fidelity-008",
+    "input": "Create a utility function to calculate the similarity between two text strings. It should be reusable and well-tested. No external dependencies.",
+    "expected_sections": {
+      "requirements": [
+        "Utility function for text similarity",
+        "Reusable",
+        "Well-tested",
+        "No external dependencies"
+      ],
+      "constraints": [
+        "No external dependencies"
+      ],
+      "exclusions": [
+        "npm packages",
+        "External libraries"
+      ]
+    },
+    "forbidden_in_output": [
+      "string-similarity",
+      "fuzzball",
+      "natural",
+      "compromise",
+      "Levenshtein npm package",
+      "Cosine similarity library",
+      "Jaro-Winkler library",
+      "TensorFlow",
+      "Hugging Face transformers"
+    ],
+    "category": "exclusion"
+  }
+]
