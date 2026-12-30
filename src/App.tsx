@@ -6,7 +6,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
 import { applySemanticSections, refineWithIndependentLocalVerifier, type LocalSemanticConfig } from "./intelligence/local-semantic";
 import { MicrophoneCapture } from "./speech/capture";
-import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
+import { canRequestHandoff, classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
 import { WakePhraseCapture } from "./speech/wake-phrase";
 import { canStartWakePhraseStandby } from "./speech/wake-phrase-lifecycle";
 import { VoiceDirector, type VoiceCue } from "./voice/voice-director";
@@ -615,7 +615,7 @@ export default function App() {
 
   function askForApproval() {
     const prompt = preparedPromptRef.current;
-    if (!prompt || !promptReviewConfirmedRef.current || !prompt.fidelity.passed || !prompt.analysis.isActionable || prompt.analysis.clarifications.length > 0) {
+    if (!prompt || !canRequestHandoff({ reviewConfirmed: promptReviewConfirmedRef.current, fidelityPassed: prompt.fidelity.passed, actionable: prompt.analysis.isActionable, clarificationCount: prompt.analysis.clarifications.length })) {
       setNotice("Review the prepared prompt, resolve any clarification, and confirm it before requesting handoff approval.");
       return;
     }
@@ -664,7 +664,7 @@ export default function App() {
 
   async function copyRequest() {
     const prompt = preparedPromptRef.current;
-    if (!prompt || !prompt.fidelity.passed || !prompt.analysis.isActionable || prompt.analysis.clarifications.length > 0) {
+    if (!prompt || !canRequestHandoff({ reviewConfirmed: promptReviewConfirmedRef.current, fidelityPassed: prompt.fidelity.passed, actionable: prompt.analysis.isActionable, clarificationCount: prompt.analysis.clarifications.length })) {
       setNotice("Prepare a clear request and resolve its clarifications before copying.");
       return;
     }
