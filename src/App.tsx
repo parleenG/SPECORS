@@ -64,6 +64,7 @@ export default function App() {
   const [draft, setDraft] = useState("");
   const draftRef = useRef(draft);
   const [preparedPrompt, setPreparedPrompt] = useState<PreparedPrompt | null>(null);
+  const [promptReviewConfirmed, setPromptReviewConfirmed] = useState(false);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
   const [showSettings, setShowSettings] = useState(false);
@@ -533,16 +534,14 @@ export default function App() {
       const result = await prepareRequest(combinedDraft);
       preparedPromptRef.current = result;
       setPreparedPrompt(result);
+      setPromptReviewConfirmed(false);
+      setVoiceState("review");
       if (result.analysis.clarifications.length > 0 || !result.analysis.isActionable || !result.fidelity.passed) {
-        setVoiceState("review");
-        setNotice("I need you to review a clarification before I can ask to insert this prompt.");
+        setNotice("A clarification or fidelity issue needs your attention. Review the request before any handoff.");
         speakCue({ type: "clarification-needed" });
       } else {
-        setVoiceState("confirming");
-        const target = activeTargetRef.current;
-        const targetName = target?.appName || target?.appId || destination;
-        setNotice(`Prompt prepared. Active target: ${targetName}. Asking permission before native insertion.`);
-        askForApproval();
+        setNotice("Prompt prepared. Review and edit it in the main workspace, then explicitly confirm before handoff.");
+        speakCue({ type: "prompt-ready", needsClarification: false });
       }
     } catch (error) {
       // A failed flush/transcription must never leave the microphone active.
@@ -609,6 +608,11 @@ export default function App() {
   }
 
   function askForApproval() {
+    const prompt = preparedPromptRef.current;
+    if (!prompt || !promptReviewConfirmed || !prompt.fidelity.passed || !prompt.analysis.isActionable || prompt.analysis.clarifications.length > 0) {
+      setNotice("Review the prepared prompt, resolve any clarification, and confirm it before requesting handoff approval.");
+      return;
+    }
     const target = activeTargetRef.current;
     const targetName = target?.appName || target?.appId || destination;
     const cue: VoiceCue = {
@@ -646,6 +650,7 @@ export default function App() {
     const result = await prepareRequest(draft);
     preparedPromptRef.current = result;
     setPreparedPrompt(result);
+    setPromptReviewConfirmed(false);
     const needsClarification = result.analysis.clarifications.length > 0;
     setNotice(needsClarification ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
     speakCue({ type: "prompt-ready", needsClarification });
@@ -653,8 +658,12 @@ export default function App() {
 
   async function copyRequest() {
     const prompt = preparedPromptRef.current;
-    if (!prompt || !prompt.fidelity.passed || !prompt.analysis.isActionable) {
+    if (!prompt || !prompt.fidelity.passed || !prompt.analysis.isActionable || prompt.analysis.clarifications.length > 0) {
       setNotice("Prepare a clear request and resolve its clarifications before copying.");
+      return;
+    }
+    if (!promptReviewConfirmed) {
+      setNotice("Review the prepared prompt and confirm that it preserves your request before copying.");
       return;
     }
     try {
@@ -753,7 +762,7 @@ export default function App() {
         </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
-          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); setPromptReviewConfirmed(false); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
           <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={prepareDraft} disabled={!draft.trim()}>Prepare prompt <Icon name="arrow" size={15}/></button></div>
         </div>
         {preparedPrompt && <section className="input-panel prompt-review" aria-live="polite">
@@ -762,10 +771,28 @@ export default function App() {
             <strong>One detail needs your attention</strong>
             {preparedPrompt.analysis.clarifications.map((item) => <p key={item.id}>{item.message}</p>)}
             <small>SPECORS will not guess or expand your request. Edit your wording above to resolve this before handoff.</small>
-          </div> : <pre className="prepared-prompt">{preparedPrompt.prompt}</pre>}
+          </div> : <textarea
+            className="prepared-prompt prepared-prompt-editor"
+            aria-label="Edit prepared prompt"
+            value={preparedPrompt.prompt}
+            rows={10}
+            onChange={(event) => {
+              const updated = { ...preparedPrompt, prompt: event.target.value };
+              preparedPromptRef.current = updated;
+              setPreparedPrompt(updated);
+              setPromptReviewConfirmed(false);
+            }}
+          />}
+          {preparedPrompt.analysis.clarifications.length === 0 && preparedPrompt.analysis.isActionable && preparedPrompt.fidelity.passed && <label className="prompt-review-confirm">
+            <input type="checkbox" checked={promptReviewConfirmed} onChange={(event) => setPromptReviewConfirmed(event.target.checked)} />
+            <span>I reviewed this prompt and confirm it still reflects my original request, including its constraints and exclusions.</span>
+          </label>}
           <div className="input-panel-bottom">
-            <span><Icon name="shield" size={14}/> Source wording retained · local processing only</span>
-            <button className="secondary-button" onClick={copyRequest} disabled={!preparedPrompt.analysis.isActionable || !preparedPrompt.fidelity.passed}>Copy prepared prompt <Icon name="arrow" size={15}/></button>
+            <span><Icon name="shield" size={14}/> Nothing is transferred until you confirm and approve.</span>
+            <div className="prompt-review-actions">
+              <button className="secondary-button" onClick={copyRequest} disabled={!promptReviewConfirmed || !preparedPrompt.analysis.isActionable || !preparedPrompt.fidelity.passed || preparedPrompt.analysis.clarifications.length > 0}>Copy prepared prompt <Icon name="arrow" size={15}/></button>
+              <button className="primary-button" onClick={askForApproval} disabled={!promptReviewConfirmed || !preparedPrompt.analysis.isActionable || !preparedPrompt.fidelity.passed || preparedPrompt.analysis.clarifications.length > 0}>Continue to handoff approval <Icon name="arrow" size={15}/></button>
+            </div>
           </div>
         </section>}
         <div className="home-footer"><span><i/> {notice}</span><button onClick={() => setShowSettings(true)}>Preferences <Icon name="chevron" size={13}/></button></div>
