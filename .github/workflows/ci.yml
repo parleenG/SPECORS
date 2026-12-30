@@ -1,8 +1,18 @@
 name: Desktop foundation CI
 
+permissions:
+  contents: read
+
+concurrency:
+  group: specors-ci-${{ github.event.pull_request.head.ref || github.ref_name }}
+  # Only the newest branch revision needs a full native build. Cancelling stale
+  # queued/running revisions prevents superseded commits from blocking CI.
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -14,6 +24,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -24,9 +35,34 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential curl wget file \
+            build-essential cmake clang libclang-dev curl wget file \
             libssl-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libwebkit2gtk-4.1-dev patchelf
+
+      - name: Install LLVM and Clang (Windows)
+        if: runner.os == 'Windows'
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: "18.1"
+          directory: ${{ runner.temp }}/llvm
+
+      - name: Set LIBCLANG_PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $clang = (Get-Command clang).Source
+          $libclangPath = Split-Path $clang
+          "LIBCLANG_PATH=$libclangPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure static MSVC CRT for whisper.cpp (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $toolchain = Join-Path $env:GITHUB_WORKSPACE "src-tauri\cmake\static-msvc.toolchain.cmake"
+          if (-not (Test-Path $toolchain)) { throw "MSVC toolchain file not found: $toolchain" }
+          "CMAKE_TOOLCHAIN_FILE=$toolchain" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CMAKE_POLICY_DEFAULT_CMP0091=NEW" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -37,10 +73,97 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
 
       - name: Typecheck
         run: npm run check
 
+      - name: Production frontend build
+        run: npm run build
+
+      - name: Rust formatting check
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+
+      - name: Intelligence regression tests
+        run: npm test
+
+      - name: Install pinned wake-phrase test fixture
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          import pathlib
+          import subprocess
+          import tempfile
+          import urllib.request
+
+          url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2"
+          expected_sha256 = "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a"
+          max_bytes = 24 * 1024 * 1024
+          with urllib.request.urlopen(url, timeout=60) as response:
+              archive_bytes = response.read(max_bytes + 1)
+          if len(archive_bytes) > max_bytes:
+              raise SystemExit("Wake-phrase fixture exceeds the configured size cap")
+          if hashlib.sha256(archive_bytes).hexdigest() != expected_sha256:
+              raise SystemExit("Wake-phrase fixture SHA-256 mismatch")
+
+          root = pathlib.Path(tempfile.gettempdir())
+          archive = root / "specors-kws-fixture.tar.bz2"
+          archive.write_bytes(archive_bytes)
+          subprocess.run(["tar", "-xjf", str(archive), "-C", str(root)], check=True)
+          model = root / "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+          required = [
+              "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+              "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+              "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+              "tokens.txt",
+              "bpe.model",
+              "keywords.txt",
+              "test_wavs/0.wav",
+          ]
+          missing = [name for name in required if not (model / name).is_file()]
+          if missing:
+              raise SystemExit("Wake-phrase fixture is missing: " + ", ".join(missing))
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"SPECORS_KWS_MODEL_DIR={model}\n")
+          PY
+
+      - name: Native Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
       - name: Build desktop bundle
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "10.15"
+          CMAKE_OSX_DEPLOYMENT_TARGET: "10.15"
         run: npm run tauri -- build
+
+      - name: Upload desktop bundles for beta testing
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPECORS-${{ runner.os }}-desktop-bundles
+          path: src-tauri/target/release/bundle/**
+          if-no-files-found: error
+          retention-days: 14
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: desktop-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download platform bundles
+        uses: actions/download-artifact@v4
+        with:
+          pattern: SPECORS-*-desktop-bundles
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create draft GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: release-assets/**/*
+

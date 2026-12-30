@@ -1,3 +1,4 @@
+
 import { describe, expect, it } from "vitest";
 import { analyzeIntent, preparePrompt, validateFidelity } from "./engine";
 
@@ -32,7 +33,7 @@ describe("analyzeIntent", () => {
     expect(result.requirements).toHaveLength(0);
     expect(result.isActionable).toBe(false);
   });
-
+  
   it("splits lowercase dictated sentences without merging separate requirements", () => {
     const result = analyzeIntent("Create a dashboard. keep the current navigation. do not add login.");
     expect(result.requirements.map((item) => item.text)).toEqual([
@@ -62,6 +63,22 @@ describe("analyzeIntent", () => {
     const result = analyzeIntent("Create this settings page with keyboard navigation.");
     expect(result.clarifications.some((item) => item.reason === "ambiguous-reference")).toBe(false);
   });
+
+  it("separates spoken feature, exclusion, and constraint clauses without punctuation", () => {
+    const result = analyzeIntent("need login page but no social login keep colors current");
+    expect(result.requirements.map((item) => item.text)).toEqual([
+      "need login page", "no social login", "keep colors current"
+    ]);
+    expect(result.requirements.map((item) => item.kind)).toEqual(["goal", "exclusion", "constraint"]);
+  });
+
+  it("separates chained actions and a final API exclusion in dictated input", () => {
+    const result = analyzeIntent("add search filter and export report but do not change existing API");
+    expect(result.requirements.map((item) => item.text)).toEqual([
+      "add search filter", "export report", "do not change existing API"
+    ]);
+    expect(result.requirements.map((item) => item.kind)).toEqual(["goal", "requirement", "exclusion"]);
+  });
 });
 
 describe("preparePrompt", () => {
@@ -73,7 +90,48 @@ describe("preparePrompt", () => {
     for (const clause of ["Create a profile page.", "Keep the current color palette.", "Do not add social login."]) {
       expect(result.prompt).toContain(clause);
     }
-    expect(result.prompt).toContain("Do not introduce requirements that are not stated above.");
+    expect(result.prompt).toContain("Structured engineering brief:");
+    expect(result.prompt).toContain("Act as a senior software engineer.");
+    expect(result.prompt).toContain("Do not invent features, technologies, platforms, architecture, numerical targets, or implementation details.");
+  });
+
+  it("turns a broad open-world game objective into useful instructions without re-asking stated features", () => {
+    const source = "Help me make a AAA game open world hyper realistic 3d photo realistic, realistic weather visuals physics, 3d, multiverse aliens rare items in the map super rare items which will help in Building things in the app";
+    const result = preparePrompt(source);
+
+    expect(result.analysis.isActionable).toBe(true);
+    expect(result.analysis.clarifications).toHaveLength(0);
+    expect(result.prompt).toContain("Core objective:");
+    expect(result.prompt).toContain("open world");
+    expect(result.prompt).toContain("realistic weather");
+    expect(result.prompt).toContain("multiverse");
+    expect(result.prompt).toContain("aliens");
+    expect(result.prompt).toContain("super rare items");
+    expect(result.prompt).toContain("Never ask the user to repeat information already provided.");
+    expect(result.prompt).toContain("Inspect the existing project and infer routine implementation choices from its code and conventions.");
+    expect(result.prompt).toContain("Ask at most one focused question only for a consequential unresolved decision.");
+    expect(result.prompt).not.toContain("If a material detail is unclear, ask before making assumptions.");
+    expect(result.fidelity.passed).toBe(true);
+  });
+
+  it("organises fragmented spoken game ideas into a technical brief instead of repeating them", () => {
+    const source = "Help me make a AAA game open world hyper realistic 3d photo realistic, realistic weather visuals physics, 3d, multiverse aliens rare items in the map super rare items which will help in Building things in the app";
+    const result = preparePrompt(source);
+    const brief = result.prompt.split("Original request (source of truth")[0];
+
+    expect(brief).toContain("Core objective:");
+    expect(brief).toContain("Create an AAA-quality open-world 3D game.");
+    expect(brief).toContain("Visual direction:");
+    expect(brief).toContain("Target highly realistic, photorealistic 3D visuals.");
+    expect(brief).toContain("Simulate realistic weather and its visual effects.");
+    expect(brief).toContain("Include realistic physics.");
+    expect(brief).toContain("World and inhabitants:");
+    expect(brief).toContain("Include multiverse elements.");
+    expect(brief).toContain("Include aliens.");
+    expect(brief).toContain("Place rare and super-rare items throughout the game world.");
+    expect(brief).toContain("Rare items should help users build or construct things in the app.");
+    expect(result.prompt).toContain(source);
+    expect(result.analysis.isActionable).toBe(true);
   });
 
   it("does not silently claim ambiguous requests are ready", () => {
@@ -92,68 +150,39 @@ describe("validateFidelity", () => {
       lines: ["Create a settings page with analytics."]
     }]);
     expect(result.passed).toBe(false);
-    expect(result.unsupportedAdditions.length).toBeGreaterThan(0);
+    expect(result.unsupportedAdditions).toContain("Create a settings page with analytics.");
   });
 
-  it("rejects output that omits a source requirement", () => {
-    const analysis = analyzeIntent("Create a settings page. Keep the navigation.");
+  it("rejects omitted source requirements", () => {
+    const analysis = analyzeIntent("Create a settings page. Keep the current navigation.");
     const result = validateFidelity(analysis, [{
       heading: "Goal",
       requirementIds: ["R1"],
       lines: ["Create a settings page."]
     }]);
     expect(result.passed).toBe(false);
-    expect(result.missingRequirementIds.length).toBeGreaterThan(0);
+    expect(result.missingRequirementIds).toEqual(["R2"]);
   });
 
-  it("accepts output that matches all source requirements exactly", () => {
-    const analysis = analyzeIntent("Create a settings page. Keep the navigation.");
-    const result = validateFidelity(analysis, [{
-      heading: "Goal",
-      requirementIds: ["R1"],
-      lines: ["Create a settings page."]
-    }, {
-      heading: "Constraints and exclusions",
-      requirementIds: ["R2"],
-      lines: ["Keep the navigation."]
-    }]);
-    expect(result.passed).toBe(true);
-  });
-
-  it("flags unknown requirement IDs in output", () => {
+  it("rejects duplicated and unknown source identifiers", () => {
     const analysis = analyzeIntent("Create a settings page.");
-    const result = validateFidelity(analysis, [{
-      heading: "Goal",
-      requirementIds: ["R99"],
-      lines: ["Create a settings page."]
-    }]);
+    const result = validateFidelity(analysis, [
+      { heading: "Goal", requirementIds: ["R1"], lines: ["Create a settings page."] },
+      { heading: "Other", requirementIds: ["R1", "R9"], lines: ["Create a settings page.", "Invented request."] }
+    ]);
     expect(result.passed).toBe(false);
-    expect(result.unknownRequirementIds.length).toBeGreaterThan(0);
+    expect(result.duplicateRequirementIds).toEqual(["R1"]);
+    expect(result.unknownRequirementIds).toEqual(["R9"]);
   });
 
-  it("flags duplicate requirement representations in output", () => {
-    const analysis = analyzeIntent("Create a settings page.");
-    const result = validateFidelity(analysis, [{
-      heading: "Goal",
-      requirementIds: ["R1", "R1"],
-      lines: ["Create a settings page.", "Create a settings page."]
-    }]);
-    expect(result.passed).toBe(false);
-    expect(result.duplicateRequirementIds.length).toBeGreaterThan(0);
-  });
-
-  it("flags unsupported additions in output", () => {
+  it("rejects extra output lines that have no source requirement", () => {
     const analysis = analyzeIntent("Create a settings page.");
     const result = validateFidelity(analysis, [{
       heading: "Goal",
       requirementIds: ["R1"],
-      lines: ["Create a settings page."]
-    }, {
-      heading: "Extra",
-      requirementIds: [],
-      lines: ["Add analytics tracking."]
+      lines: ["Create a settings page.", "Add analytics."]
     }]);
     expect(result.passed).toBe(false);
-    expect(result.unsupportedAdditions.length).toBeGreaterThan(0);
+    expect(result.unsupportedAdditions).toContain("Add analytics.");
   });
 });

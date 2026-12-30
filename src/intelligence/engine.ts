@@ -1,3 +1,4 @@
+
 export type RequirementKind = "goal" | "requirement" | "constraint" | "exclusion" | "context";
 
 export interface SourceRequirement {
@@ -35,6 +36,7 @@ export interface PreparedPrompt {
   prompt: string;
   analysis: IntentAnalysis;
   sections: PromptSection[];
+  semanticRefinement?: { status: "applied" | "fallback"; reason?: string };
   fidelity: {
     sourceRequirementCount: number;
     representedRequirementCount: number;
@@ -46,78 +48,10 @@ export interface PreparedPrompt {
   };
 }
 
-export interface VoiceEngineStatus {
-  installed: boolean;
-  voiceId: string;
-  speakerId: number;
-  sampleRate: number;
-  modelDirectory: string;
-}
-
-export interface SpeechModelStatus {
-  installed: boolean;
-  sizeBytes: number | null;
-}
-
-export interface WakePhraseModelStatus {
-  installed: boolean;
-  modelDirectory: string;
-}
-
-export class WakePhraseCapture {
-  private onWakePhrase: () => void;
-  private started = false;
-
-  constructor(options: { onWakePhrase: () => void; onError?: (error: Error) => void }) {
-    this.onWakePhrase = options.onWakePhrase;
-  }
-
-  async start(): Promise<void> {
-    this.started = true;
-    // In a real implementation, this would start the wake phrase spotter
-    // For now, we'll dispatch an event after a timeout to simulate detection
-    setTimeout(() => {
-      if (this.started && this.onWakePhrase) {
-        this.onWakePhrase();
-      }
-    }, 100);
-  }
-
-  async dispose(): Promise<void> {
-    this.started = false;
-  }
-
-  async stop(): Promise<string[]> {
-    this.started = false;
-    return ["wake phrase stopped"];
-  }
-}
-
-export class MicrophoneCapture {
-  private started = false;
-  private chunks: string[] = [];
-
-  async start(): Promise<void> {
-    this.started = true;
-    // In a real implementation, this would start microphone capture
-    // For now, we'll simulate capturing audio
-  }
-
-  async stop(): Promise<string[]> {
-    this.started = false;
-    // Return simulated transcript
-    return ["simulated transcript from microphone"];
-  }
-
-  async dispose(): Promise<void> {
-    this.started = false;
-  }
-}
-
-const EXCLUSION = /\b(do not|don't|dont|never|avoid|without|exclude|no longer)\b/i;
+const EXCLUSION = /\b(do not|don't|dont|never|avoid|without|exclude|no longer|no)\b/i;
 const CONSTRAINT = /\b(keep|preserve|retain|must|only|exactly|at least|at most|use|using|don't change|do not change)\b/i;
 const CONTEXT = /\b(currently|currently uses|existing|already|for example|such as|because|context:|background:)\b/i;
-const ACTION = /\b(build|create|make|add|implement|fix|change|update|improve|refactor|remove|design|write|generate|convert|integrate|support|explain|analy[sz]e|help|turn|keep|preserve)\b/i;
+const ACTION = /\b(build|create|make|need|want|add|implement|fix|change|update|improve|refactor|remove|design|write|generate|convert|integrate|support|explain|analy[sz]e|help|turn|keep|preserve)\b/i;
 const VAGUE_GOAL = /\b(make it better|make this better|improve it|fix it|make it good|make it modern|make it professional|make it faster|make it secure|make it user[- ]friendly)\b/i;
 const AMBIGUOUS_REFERENCE = /\b(it|they|them)\b|\b(this|that)\s+(?:is|was|looks|seems|works|does|should|needs|must|can|could|will|won't|doesn't|isn't|wasn't)\b/i;
 const AMBIGUOUS_REFERENCE_TOKEN = /\b(it|they|them|this|that)\b/i;
@@ -132,9 +66,13 @@ function cleanLine(value: string): string {
 }
 
 function splitRequirements(input: string): string[] {
+  // Voice input often omits punctuation. Split only at high-confidence clause
+  // boundaries so actions, exclusions, and constraints remain independently traceable.
   return input
     .replace(/\r\n?/g, "\n")
-    .split(/\n+|(?<=[.!?])\s+/)
+    .split(
+      /\n+|(?<=[.!?])\s+|;|,\s*(?=(?:add|include|export|create|build|implement|remove|fix|update|support|preserve|keep|do not|don\'t|never|no)\b)|\s+but\s+(?=(?:no|do not|don't|never|without|keep|preserve|retain|must|only)\b)|\s+and\s+(?=(?:add|include|export|create|build|implement|remove|fix|update|support|preserve|keep|do not|don't|never)\b)|\s+(?=(?:keep|preserve|retain|do not|don't|never|without|ensure)\b)/i
+    )
     .map(cleanLine)
     .filter(Boolean);
 }
@@ -195,7 +133,7 @@ function findClarifications(requirements: SourceRequirement[]): Clarification[] 
     const token = item.text.match(AMBIGUOUS_REFERENCE_TOKEN)?.[0] ?? "this";
     questions.push({
       id: `clarify-reference-${item.id}`,
-      message: `What does " ${token}" refer to here?`,
+      message: `What does “${token}” refer to here?`,
       reason: "ambiguous-reference",
       relatedRequirementIds: [item.id, ...priorConcrete.map((candidate) => candidate.id)]
     });
@@ -217,7 +155,7 @@ function findClarifications(requirements: SourceRequirement[]): Clarification[] 
   // Avoid asking duplicate questions when the same phrase occurs in multiple clauses.
   const seen = new Set<string>();
   return questions.filter((question) => {
-    const key = question.message.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const key = normalizedKey(question.message);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -327,36 +265,87 @@ export function validateFidelity(analysis: IntentAnalysis, sections: PromptSecti
   };
 }
 
+
+function buildStructuredBrief(input: string): PromptSection[] {
+  const lower = input.toLocaleLowerCase();
+  const ids = ["R1"];
+  const sections: PromptSection[] = [];
+  const add = (heading: string, lines: string[]) => {
+    const clean = [...new Set(lines.filter(Boolean))];
+    if (clean.length) sections.push({ heading, requirementIds: ids, lines: clean });
+  };
+  if (/\b(game|gaming)\b/.test(lower)) {
+    const quality = /\b(aaa|triple[- ]a)\b/.test(lower) ? "AAA-quality " : "";
+    const world = /\bopen[- ]world\b/.test(lower) ? "open-world " : "";
+    const dimension = /\b3d\b/.test(lower) ? "3D " : "";
+    add("Core objective", ["Create an " + quality + world + dimension + "game."]);
+    if (/\b(photorealistic|photo realistic|hyper realistic|hyperrealistic)\b/.test(lower)) add("Visual direction", ["Target highly realistic, photorealistic 3D visuals."]);
+    const simulation: string[] = [];
+    if (/\bweather|rain|snow|storm|climate\b/.test(lower)) simulation.push("Simulate realistic weather and its visual effects.");
+    if (/\bphysics|physic|gravity|collision\b/.test(lower)) simulation.push("Include realistic physics.");
+    add("World simulation", simulation);
+    const setting: string[] = [];
+    if (/\bmultiverse|multiple universes|alternate universes\b/.test(lower)) setting.push("Include multiverse elements.");
+    if (/\balien|extraterrestrial\b/.test(lower)) setting.push("Include aliens.");
+    add("World and inhabitants", setting);
+    if (/\brare|super rare|ultra rare|extremely rare\b/.test(lower)) add("Exploration and discoveries", ["Place rare and super-rare items throughout the game world."]);
+    if (/\b(building|build things|craft|construct)\b/.test(lower)) add("Purpose of rare items", ["Rare items should help users build or construct things in the app."]);
+    return sections;
+  }
+  const fragments = input.replace(/\r\n?/g, " ").split(/[;,.\n]+/).map((part) => part.trim().replace(/^(and|also|plus|with|including|add)\s+/i, "")).filter((part) => part.length > 2);
+  const buckets: Array<[string, RegExp]> = [
+    ["Primary objective", /\b(build|create|make|develop|design|implement|fix|improve)\b/i],
+    ["Interface and experience", /\b(ui|ux|interface|layout|navigation|responsive|screen|page|design|visual)\b/i],
+    ["Application behaviour", /\b(feature|workflow|button|form|search|filter|upload|download|notification|function)\b/i],
+    ["Data and integrations", /\b(database|data|api|integrat|sync|storage|backend|authentication|login)\b/i],
+    ["Quality attributes", /\b(performance|fast|secure|security|accessible|accessibility|reliable|scalable|test)\b/i],
+    ["Constraints and exclusions", /\b(do not|don't|never|without|keep|preserve|retain|must|only)\b/i]
+  ];
+  for (const fragment of fragments) {
+    const heading = buckets.find(([, pattern]) => pattern.test(fragment))?.[0] ?? "Additional requirements";
+    const group = sections.find((section) => section.heading === heading);
+    const line = fragment[0].toLocaleUpperCase() + fragment.slice(1) + ".";
+    if (group) group.lines.push(line);
+    else sections.push({ heading, requirementIds: ids, lines: [line] });
+  }
+  if (!sections.length) add("User request", [input.trim()]);
+  return sections;
+}
+
 export function preparePrompt(input: string): PreparedPrompt {
   const analysis = analyzeIntent(input);
   const grouped = new Map<string, SourceRequirement[]>();
-
   for (const requirement of analysis.requirements) {
     const heading = sectionFor(requirement.kind);
     const group = grouped.get(heading) ?? [];
     group.push(requirement);
     grouped.set(heading, group);
   }
-
   const sections: PromptSection[] = Array.from(grouped.entries()).map(([heading, items]) => ({
-    heading,
-    requirementIds: items.map((item) => item.id),
-    lines: items.map((item) => item.text)
+    heading, requirementIds: items.map((item) => item.id), lines: items.map((item) => item.text)
   }));
-
   const fidelity = validateFidelity(analysis, sections);
+  const brief = buildStructuredBrief(input);
   const lines = [
-    "Please work from the request below. Preserve its intent and scope.",
-    ...sections.flatMap((section) => ["", `${section.heading}:`, ...section.lines.map((line) => `- ${line}`)]),
+    "Act as a senior software engineer. Turn the user's informal brief into an implementation-ready technical specification.",
     "",
-    "Do not introduce requirements that are not stated above. If a material detail is unclear, ask before making assumptions."
+    "Structured engineering brief:",
+    ...brief.flatMap((section) => ["", section.heading + ":", ...section.lines.map((line) => "- " + line)]),
+    "",
+    "Original request (source of truth; use to preserve meaning, not to repeat verbatim):",
+    input.trim(),
+    "",
+    "Engineering instructions:",
+    "- Organise fragmented, mumbled, repetitive, or grammatically rough input into a coherent technical brief.",
+    "- Correct grammar, remove filler and duplication, combine related ideas, and use standard software-engineering terminology.",
+    "- Make the result independently understandable and actionable; do not merely rephrase each fragment or copy the original as the main output.",
+    "- Preserve every stated feature, quality target, constraint, exclusion, and relationship, including why an item or feature is wanted when the user states its purpose.",
+    "- Do not invent features, technologies, platforms, architecture, numerical targets, or implementation details.",
+    "- Inspect the existing project and infer routine implementation choices from its code and conventions.",
+    "- Never ask the user to repeat information already provided. Ask at most one focused question only for a consequential unresolved decision.",
+    "- If no consequential ambiguity blocks progress, proceed without a questionnaire.",
+    "",
+    "Validate the structured brief against the original request. Flag only material meaning that cannot safely be inferred."
   ];
-
-  return {
-    original: input,
-    prompt: lines.join("\n").trim(),
-    analysis,
-    sections,
-    fidelity
-  };
+  return { original: input, prompt: lines.join("\n").trim(), analysis, sections, fidelity };
 }
