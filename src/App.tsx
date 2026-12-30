@@ -660,6 +660,7 @@ export default function App() {
     preparedPromptRef.current = result;
     setPreparedPrompt(result);
     setPromptReviewConfirmed(false);
+    promptReviewConfirmedRef.current = false;
     const needsClarification = result.analysis.clarifications.length > 0;
     setNotice(needsClarification ? "A clarification is needed before this request is ready." : "Review the structured prompt below. Nothing is transferred automatically.");
     speakCue({ type: "prompt-ready", needsClarification });
