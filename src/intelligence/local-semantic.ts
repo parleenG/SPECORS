@@ -152,6 +152,22 @@ export async function refineWithIndependentLocalVerifier(
 }
 
 export function applySemanticSections(prompt: PreparedPrompt, sections: PromptSection[]): PreparedPrompt {
+  const expectedIds = new Set(prompt.analysis.requirements.map((item) => item.id));
+  const representedIds = new Set<string>();
+  let structurallyValid = true;
+  for (const section of sections) {
+    if (section.requirementIds.length !== section.lines.length) structurallyValid = false;
+    for (const id of section.requirementIds) {
+      if (!expectedIds.has(id) || representedIds.has(id)) structurallyValid = false;
+      representedIds.add(id);
+    }
+    if (section.lines.some((line) => !line.trim())) structurallyValid = false;
+  }
+  const missingRequirementIds = [...expectedIds].filter((id) => !representedIds.has(id));
+  const duplicateRequirementIds = [...representedIds].filter((id) => sections.reduce(
+    (count, section) => count + section.requirementIds.filter((candidate) => candidate === id).length, 0
+  ) > 1);
+  const unknownRequirementIds = [...representedIds].filter((id) => !expectedIds.has(id));
   const lines = [
     "Please work from the request below. Preserve its intent and scope.",
     ...sections.flatMap((section) => ["", `${section.heading}:`, ...section.lines.map((line) => `- ${line}`)]),
@@ -164,8 +180,13 @@ export function applySemanticSections(prompt: PreparedPrompt, sections: PromptSe
     prompt: lines.join("\n").trim(),
     fidelity: {
       ...prompt.fidelity,
-      representedRequirementCount: sections.reduce((count, section) => count + section.requirementIds.length, 0),
-      passed: prompt.fidelity.passed && sections.reduce((count, section) => count + section.requirementIds.length, 0) === prompt.analysis.requirements.length
+      representedRequirementCount: representedIds.size - unknownRequirementIds.length,
+      missingRequirementIds,
+      duplicateRequirementIds,
+      unknownRequirementIds,
+      unsupportedAdditions: [],
+      passed: prompt.fidelity.passed && structurallyValid && missingRequirementIds.length === 0
+        && duplicateRequirementIds.length === 0 && unknownRequirementIds.length === 0
     }
   };
 }

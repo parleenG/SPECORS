@@ -28,6 +28,7 @@ const MAX_MODEL_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_AUDIO_SEGMENT_BYTES: usize = 2_000_000;
 const MAX_PENDING_AUDIO_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_LOCAL_MODEL_RESPONSE_BYTES: usize = 1_000_000;
+const MAX_LOCAL_MODEL_LIST_BYTES: usize = 256_000;
 static AUDIO_SPOOL_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 // Serialize quota checks and writes so concurrent capture callbacks cannot
 // race past the global pending-audio disk budget.
@@ -156,6 +157,57 @@ async fn local_semantic_model_chat(request: LocalModelChatRequest) -> Result<Str
     tauri::async_runtime::spawn_blocking(move || local_model_chat(request))
         .await
         .map_err(|error| format!("Local model task failed: {error}"))?
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalModelListRequest {
+    base_url: String,
+}
+
+fn local_model_list(base_url: String) -> Result<Vec<String>, String> {
+    let mut url = validate_loopback_model_url(&base_url)?;
+    let base_path = url.path().trim_end_matches('/').to_string();
+    url.set_path(&format!("{base_path}/v1/models"));
+    let response = local_model_client()?
+        .get(url)
+        .send()
+        .map_err(|error| format!("Could not reach the local model server: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("Local model server returned an error: {error}"))?;
+    if response.content_length().is_some_and(|size| size > MAX_LOCAL_MODEL_LIST_BYTES as u64) {
+        return Err("The local model list exceeded the allowed size.".into());
+    }
+    let mut limited = response.take(MAX_LOCAL_MODEL_LIST_BYTES as u64 + 1);
+    let mut bytes = Vec::new();
+    limited.read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read the local model list: {error}"))?;
+    if bytes.len() > MAX_LOCAL_MODEL_LIST_BYTES {
+        return Err("The local model list exceeded the allowed size.".into());
+    }
+    let payload: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "The local model server returned invalid JSON.".to_string())?;
+    let data = payload.get("data").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "The local model server did not return an OpenAI-compatible model list.".to_string())?;
+    let mut models = data.iter()
+        .filter_map(|item| item.get("id").and_then(serde_json::Value::as_str))
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && id.len() <= 200)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    models.sort();
+    models.dedup();
+    if models.is_empty() {
+        return Err("No usable model IDs were returned by the local server.".into());
+    }
+    Ok(models)
+}
+
+#[tauri::command]
+async fn local_semantic_list_models(request: LocalModelListRequest) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || local_model_list(request.base_url))
+        .await
+        .map_err(|error| format!("Local model discovery task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -514,6 +566,7 @@ pub fn run() {
             spool_audio_segment,
             transcribe_spooled_audio,
             local_semantic_model_chat,
+            local_semantic_list_models,
             local_voice::voice_engine_status,
             local_voice::install_local_voice_model,
             local_voice::synthesize_local_voice,

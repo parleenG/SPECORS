@@ -33,6 +33,8 @@ Pipeline:
 - Voice capture is now an optional local slice: the user explicitly downloads a SHA-256-verified multilingual Whisper tiny model, grants microphone permission, and starts each recording. Audio is resampled to 16 kHz mono PCM and transcribed on-device; no recording is uploaded. Captures are capped at 45 seconds.
 - The small Whisper model is a privacy- and storage-conscious baseline, not a promise of high accuracy in every language or acoustic environment. Transcripts must be reviewed by the user.
 - No cloud model/provider is configured. Optional semantic processing is restricted to a user-managed loopback inference server.
+- Desktop Preferences can discover available model IDs through the server's OpenAI-compatible `/v1/models` endpoint. Discovery is bounded, loopback-only, and does not download or install models.
+- When semantic refinement is enabled but unavailable or rejected, the UI explicitly reports deterministic fallback; it does not present that result as a model-generated rewrite.
 
 ## Additional Phase 2 implementation
 

@@ -19,10 +19,10 @@ The two configured model IDs must differ. This is a configuration guard, not cry
 2. Open SPECORS Preferences.
 3. Enable Local semantic refinement.
 4. Set the loopback server base URL, for example http://127.0.0.1:1234.
-5. Enter the exact model ID exposed by the server for the engineering pass.
-6. Enter a different model ID for the verifier pass.
+5. Select **Discover local models**. SPECORS calls the server's `/v1/models` endpoint and lists the model IDs it exposes.
+6. Select one model for engineering and a different model for verification. SPECORS disables the selected engineering model in the verifier list.
 
-The app does not download, bundle, launch, or manage semantic models yet. Server setup and model selection are user-managed. Semantic refinement is optional; when disabled or unavailable, deterministic processing remains the default.
+The discovery request uses the same loopback-only, no-proxy, no-redirect native client as semantic generation. It is bounded to 256 KB and rejects malformed or empty model lists. The app does not download, bundle, launch, or manage semantic models yet; server installation and model selection remain user-managed. Semantic refinement is still opt-in. If refinement is unavailable or rejected, SPECORS keeps the source-grounded deterministic prompt and now reports that fallback instead of silently implying that a model rewrite succeeded.
 
 ## Privacy and safety boundaries
 

@@ -109,4 +109,23 @@ describe("independent local semantic refinement", () => {
     expect(updated.fidelity.representedRequirementCount).toBe(2);
     expect(updated.prompt).toContain("Build a user profile page.");
   });
+
+  it("blocks rewritten sections with duplicate or unknown requirement IDs", () => {
+    const prompt = preparePrompt("Create a profile page. Keep the current color palette.");
+    const updated = applySemanticSections(prompt, [
+      { heading: "Goal", requirementIds: ["R1", "R1", "R9"], lines: ["Build a profile page.", "Duplicate requirement.", "Invented requirement."] }
+    ]);
+    expect(updated.fidelity.passed).toBe(false);
+    expect(updated.fidelity.duplicateRequirementIds).toContain("R1");
+    expect(updated.fidelity.unknownRequirementIds).toContain("R9");
+    expect(updated.fidelity.missingRequirementIds).toContain("R2");
+  });
+
+  it("blocks sections whose source IDs and rewritten lines do not align", () => {
+    const prompt = preparePrompt("Create a profile page.");
+    const updated = applySemanticSections(prompt, [
+      { heading: "Goal", requirementIds: ["R1"], lines: [] }
+    ]);
+    expect(updated.fidelity.passed).toBe(false);
+  });
 });
