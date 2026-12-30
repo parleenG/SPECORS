@@ -74,7 +74,9 @@ describe("preparePrompt", () => {
     for (const clause of ["Create a profile page.", "Keep the current color palette.", "Do not add social login."]) {
       expect(result.prompt).toContain(clause);
     }
-    expect(result.prompt).toContain("Do not introduce requirements that are not stated above.");
+    expect(result.prompt).toContain("Structured engineering brief:");
+    expect(result.prompt).toContain("Act as a senior software engineer.");
+    expect(result.prompt).toContain("Do not invent features, technologies, platforms, architecture, numerical targets, or implementation details.");
   });
 
   it("turns a broad open-world game objective into useful instructions without re-asking stated features", () => {
@@ -94,6 +96,26 @@ describe("preparePrompt", () => {
     expect(result.prompt).toContain("Ask one concise, specific question only when a genuinely material decision remains unresolved");
     expect(result.prompt).not.toContain("If a material detail is unclear, ask before making assumptions.");
     expect(result.fidelity.passed).toBe(true);
+  });
+
+  it("organises fragmented spoken game ideas into a technical brief instead of repeating them", () => {
+    const source = "Help me make a AAA game open world hyper realistic 3d photo realistic, realistic weather visuals physics, 3d, multiverse aliens rare items in the map super rare items which will help in Building things in the app";
+    const result = preparePrompt(source);
+    const brief = result.prompt.split("Original request (source of truth")[0];
+
+    expect(brief).toContain("Core objective:");
+    expect(brief).toContain("Create an AAA-quality open-world 3D game.");
+    expect(brief).toContain("Visual direction:");
+    expect(brief).toContain("Target highly realistic, photorealistic 3D visuals.");
+    expect(brief).toContain("Simulate realistic weather and its visual effects.");
+    expect(brief).toContain("Include realistic physics.");
+    expect(brief).toContain("World and inhabitants:");
+    expect(brief).toContain("Include multiverse elements.");
+    expect(brief).toContain("Include aliens.");
+    expect(brief).toContain("Place rare and super-rare items throughout the game world.");
+    expect(brief).toContain("Rare items should help users build or construct things in the app.");
+    expect(result.prompt).toContain(source);
+    expect(result.analysis.isActionable).toBe(true);
   });
 
   it("does not silently claim ambiguous requests are ready", () => {
