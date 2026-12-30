@@ -38,6 +38,19 @@ describe("independent local semantic refinement", () => {
     expect(chat.mock.calls[1][0]).toBe("local-auditor");
   });
 
+  it("accepts directly implied technical wording without accepting new product scope", async () => {
+    const analysis = analyzeIntent("Build a photorealistic open-world game with realistic weather and physics.");
+    const chat = chatWith(
+      { sentences: [
+        { text: "Create an open-world game targeting high-fidelity photorealistic visuals.", sourceRequirementIds: ["R1"] },
+        { text: "Implement realistic weather presentation and physics simulation.", sourceRequirementIds: ["R2"] }
+      ] },
+      { equivalent: true, missingRequirementIds: [], unsupportedAdditions: [], uncertainty: [] }
+    );
+    const result = await refineWithIndependentLocalVerifier(analysis, config, chat, true);
+    expect(result.status).toBe("ready");
+  });
+
   it("rejects unsupported scope even when the editor supplies valid source IDs", async () => {
     const analysis = analyzeIntent("Create a profile page.");
     const chat = chatWith(
