@@ -63,6 +63,22 @@ describe("analyzeIntent", () => {
     const result = analyzeIntent("Create this settings page with keyboard navigation.");
     expect(result.clarifications.some((item) => item.reason === "ambiguous-reference")).toBe(false);
   });
+
+  it("separates spoken feature, exclusion, and constraint clauses without punctuation", () => {
+    const result = analyzeIntent("need login page but no social login keep colors current");
+    expect(result.requirements.map((item) => item.text)).toEqual([
+      "need login page", "no social login", "keep colors current"
+    ]);
+    expect(result.requirements.map((item) => item.kind)).toEqual(["goal", "exclusion", "constraint"]);
+  });
+
+  it("separates chained actions and a final API exclusion in dictated input", () => {
+    const result = analyzeIntent("add search filter and export report but do not change existing API");
+    expect(result.requirements.map((item) => item.text)).toEqual([
+      "add search filter", "export report", "do not change existing API"
+    ]);
+    expect(result.requirements.map((item) => item.kind)).toEqual(["goal", "requirement", "exclusion"]);
+  });
 });
 
 describe("preparePrompt", () => {

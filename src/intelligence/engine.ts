@@ -48,10 +48,10 @@ export interface PreparedPrompt {
   };
 }
 
-const EXCLUSION = /\b(do not|don't|dont|never|avoid|without|exclude|no longer)\b/i;
+const EXCLUSION = /\b(do not|don't|dont|never|avoid|without|exclude|no longer|no)\b/i;
 const CONSTRAINT = /\b(keep|preserve|retain|must|only|exactly|at least|at most|use|using|don't change|do not change)\b/i;
 const CONTEXT = /\b(currently|currently uses|existing|already|for example|such as|because|context:|background:)\b/i;
-const ACTION = /\b(build|create|make|add|implement|fix|change|update|improve|refactor|remove|design|write|generate|convert|integrate|support|explain|analy[sz]e|help|turn|keep|preserve)\b/i;
+const ACTION = /\b(build|create|make|need|want|add|implement|fix|change|update|improve|refactor|remove|design|write|generate|convert|integrate|support|explain|analy[sz]e|help|turn|keep|preserve)\b/i;
 const VAGUE_GOAL = /\b(make it better|make this better|improve it|fix it|make it good|make it modern|make it professional|make it faster|make it secure|make it user[- ]friendly)\b/i;
 const AMBIGUOUS_REFERENCE = /\b(it|they|them)\b|\b(this|that)\s+(?:is|was|looks|seems|works|does|should|needs|must|can|could|will|won't|doesn't|isn't|wasn't)\b/i;
 const AMBIGUOUS_REFERENCE_TOKEN = /\b(it|they|them|this|that)\b/i;
@@ -66,9 +66,13 @@ function cleanLine(value: string): string {
 }
 
 function splitRequirements(input: string): string[] {
+  // Voice input often omits punctuation. Split only at high-confidence clause
+  // boundaries so actions, exclusions, and constraints remain independently traceable.
   return input
     .replace(/\r\n?/g, "\n")
-    .split(/\n+|(?<=[.!?])\s+/)
+    .split(
+      /\n+|(?<=[.!?])\s+|;|,\s*(?=(?:add|include|export|create|build|implement|remove|fix|update|support|preserve|keep|do not|don\'t|never|no)\b)|\s+but\s+(?=(?:no|do not|don't|never|without|keep|preserve|retain|must|only)\b)|\s+and\s+(?=(?:add|include|export|create|build|implement|remove|fix|update|support|preserve|keep|do not|don't|never)\b)|\s+(?=(?:keep|preserve|retain|do not|don't|never|without|ensure)\b)/i
+    )
     .map(cleanLine)
     .filter(Boolean);
 }
