@@ -727,7 +727,8 @@ export default function App() {
     setNotice(result.analysis.clarifications.length
       ? "One material detail is still unclear. Answer the focused question below; your original request is preserved."
       : "Clarification incorporated. Review the updated technical brief.");
-    speakCue({ type: result.analysis.clarifications.length ? "clarification-needed" : "prompt-ready", needsClarification: result.analysis.clarifications.length > 0 });
+    if (result.analysis.clarifications.length > 0) speakCue({ type: "clarification-needed" });
+    else speakCue({ type: "prompt-ready", needsClarification: false });
   }
 
   async function copyRequest() {
