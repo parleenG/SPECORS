@@ -585,7 +585,7 @@ mod audio_spool_tests {
             let _ = stream.read(&mut request);
             write!(
                 stream,
-                "HTTP/1.1 302 Found\\r\\nLocation: http://{destination_address}/collect\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n"
+                "HTTP/1.1 302 Found\r\nLocation: http://{destination_address}/collect\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             )
             .unwrap();
         });
