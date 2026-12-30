@@ -33,7 +33,11 @@ SPECORS is a desktop-first input companion. It accepts typed or spoken requests,
 - Enigo native text input for Windows, macOS, and Linux/X11; Linux Wayland input remains experimental and is not enabled as a universal capability
 - whisper.cpp through whisper-rs for optional offline speech transcription
 
-See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries. For local semantic refinement setup and trust boundaries, see LOCAL_SEMANTIC_ENGINE.md. The synthetic adversarial verifier policy corpus is documented in SEMANTIC_EVALUATION.md; it intentionally exposes that a compromised verifier can falsely approve an unsafe rewrite.
+See TECH_STACK.md, DESKTOP_SPIKE.md, and INTELLIGENCE_ENGINE.md for decisions and validation boundaries. See PRIVACY.md for the implementation-level data-flow notes and RELEASE_ACCEPTANCE.md for the isolated Android preview and desktop acceptance checklist. For local semantic refinement setup and trust boundaries, see LOCAL_SEMANTIC_ENGINE.md. The synthetic adversarial verifier policy corpus is documented in SEMANTIC_EVALUATION.md; it intentionally exposes that a compromised verifier can falsely approve an unsafe rewrite.
+
+## Preview the interface on Android without changing your working copy
+
+The browser preview is intended for checking responsive layout and the typed prompt-review flow. It does not run Tauri-native microphone capture, global shortcuts, model installation, native overlay behaviour, or cross-application text insertion. Clone the release-candidate branch into a temporary directory rather than opening your existing development workspace. Follow the exact steps in [RELEASE_ACCEPTANCE.md](./RELEASE_ACCEPTANCE.md).
 
 ## Run the desktop prototype
 

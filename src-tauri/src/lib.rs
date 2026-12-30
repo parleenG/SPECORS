@@ -11,7 +11,6 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_positioner::{Position, WindowExt};
 
 mod desktop_target;
 mod local_voice;
@@ -475,10 +474,6 @@ fn show_overlay(app: &tauri::AppHandle) {
         let target = desktop_target::capture_active_target();
         let _ = overlay.set_focusable(false);
         let _ = overlay.set_always_on_top(true);
-        let _ = overlay
-            .as_ref()
-            .window()
-            .move_window(Position::BottomCenter);
         let _ = overlay.show();
         let _ = app.emit_to("overlay", "specors-overlay-open", target.clone());
         let _ = app.emit_to("main", "specors-activate", target);

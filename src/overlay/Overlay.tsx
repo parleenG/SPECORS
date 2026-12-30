@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 
 type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
 type TargetSnapshot = {
@@ -35,6 +36,47 @@ export default function Overlay() {
 
   useEffect(() => {
     if (!isTauri()) return;
+    const overlayWindow = getCurrentWindow();
+    const storageKey = "specors-overlay-position";
+    let disposed = false;
+    let unlistenMoved: (() => void) | undefined;
+
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const position: unknown = JSON.parse(saved);
+        if (
+          typeof position === "object" && position !== null &&
+          "x" in position && "y" in position &&
+          Number.isInteger(position.x) && Number.isInteger(position.y) &&
+          Math.abs(Number(position.x)) <= 10000 && Math.abs(Number(position.y)) <= 10000
+        ) {
+          void overlayWindow.setPosition(new PhysicalPosition(Number(position.x), Number(position.y))).catch(() => undefined);
+        }
+      }
+    } catch {
+      // Invalid or unavailable persisted position falls back to the centered window.
+    }
+
+    void overlayWindow.onMoved(({ payload }) => {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({ x: payload.x, y: payload.y }));
+      } catch {
+        // Position persistence is best-effort; dragging remains available.
+      }
+    }).then((stop) => {
+      if (disposed) stop();
+      else unlistenMoved = stop;
+    }).catch(() => undefined);
+
+    return () => {
+      disposed = true;
+      unlistenMoved?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
     let disposed = false;
     let stopOpen: (() => void) | undefined;
     let stopState: (() => void) | undefined;
@@ -65,7 +107,7 @@ export default function Overlay() {
 
   return (
     <main className="overlay-shell" aria-live="polite" aria-atomic="true">
-      <div className={`overlay-card ${active ? "is-listening" : ""} ${processing ? "is-processing" : ""}`}>
+      <div data-tauri-drag-region className={`overlay-card ${active ? "is-listening" : ""} ${processing ? "is-processing" : ""}`}>
         <div className="brand-mark" aria-hidden="true"><span /></div>
         <div className="overlay-copy">
           <div className="overlay-topline">
