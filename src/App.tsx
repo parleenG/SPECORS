@@ -768,7 +768,7 @@ export default function App() {
         </div>}
         <div className="input-panel">
           <div className="input-panel-top"><label htmlFor="idea">OR TYPE YOUR IDEA</label><span>PLAIN LANGUAGE WORKS BEST</span></div>
-          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); setPromptReviewConfirmed(false); }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
+          <textarea id="idea" value={draft} onChange={(event) => { draftRef.current = event.target.value; setDraft(event.target.value); preparedPromptRef.current = null; setPreparedPrompt(null); setPromptReviewConfirmed(false); promptReviewConfirmedRef.current = false; }} placeholder="e.g. Make the dashboard easier to use on mobile, and keep the existing layout..." rows={3}/>
           <div className="input-panel-bottom"><span><Icon name="shield" size={14}/> Your original wording is preserved</span><button className="secondary-button" onClick={prepareDraft} disabled={!draft.trim()}>Prepare prompt <Icon name="arrow" size={15}/></button></div>
         </div>
         {preparedPrompt && <section className="input-panel prompt-review" aria-live="polite">
@@ -787,6 +787,7 @@ export default function App() {
               preparedPromptRef.current = updated;
               setPreparedPrompt(updated);
               setPromptReviewConfirmed(false);
+              promptReviewConfirmedRef.current = false;
             }}
           />}
           {preparedPrompt.analysis.clarifications.length === 0 && preparedPrompt.analysis.isActionable && preparedPrompt.fidelity.passed && <label className="prompt-review-confirm">
