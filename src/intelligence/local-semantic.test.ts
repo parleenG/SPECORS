@@ -39,7 +39,7 @@ describe("independent local semantic refinement", () => {
   });
 
   it("accepts directly implied technical wording without accepting new product scope", async () => {
-    const analysis = analyzeIntent("Build a photorealistic open-world game with realistic weather and physics.");
+    const analysis = analyzeIntent("Build an open-world game with photorealistic visuals. Include realistic weather and physics.");
     const chat = chatWith(
       { sentences: [
         { text: "Create an open-world game targeting high-fidelity photorealistic visuals.", sourceRequirementIds: ["R1"] },
