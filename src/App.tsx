@@ -65,6 +65,7 @@ export default function App() {
   const draftRef = useRef(draft);
   const [preparedPrompt, setPreparedPrompt] = useState<PreparedPrompt | null>(null);
   const [promptReviewConfirmed, setPromptReviewConfirmed] = useState(false);
+  const promptReviewConfirmedRef = useRef(false);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [notice, setNotice] = useState("Your words stay yours. Nothing is inserted without your approval.");
   const [showSettings, setShowSettings] = useState(false);
@@ -482,6 +483,11 @@ export default function App() {
         const approval = classifyApprovalResponse(transcript);
         if (approval === "approve") {
           captureModeRef.current = "request";
+          if (!promptReviewConfirmedRef.current) {
+            setVoiceState("review");
+            setNotice("The prompt changed after review. Please review it again before requesting approval.");
+            return;
+          }
           const target = activeTargetRef.current;
           const prompt = preparedPromptRef.current;
           if (target && prompt && isTauri()) {
@@ -534,7 +540,7 @@ export default function App() {
       const result = await prepareRequest(combinedDraft);
       preparedPromptRef.current = result;
       setPreparedPrompt(result);
-      setPromptReviewConfirmed(false);
+      setPromptReviewConfirmed(false); promptReviewConfirmedRef.current = false;
       setVoiceState("review");
       if (result.analysis.clarifications.length > 0 || !result.analysis.isActionable || !result.fidelity.passed) {
         setNotice("A clarification or fidelity issue needs your attention. Review the request before any handoff.");
@@ -609,7 +615,7 @@ export default function App() {
 
   function askForApproval() {
     const prompt = preparedPromptRef.current;
-    if (!prompt || !promptReviewConfirmed || !prompt.fidelity.passed || !prompt.analysis.isActionable || prompt.analysis.clarifications.length > 0) {
+    if (!prompt || !promptReviewConfirmedRef.current || !prompt.fidelity.passed || !prompt.analysis.isActionable || prompt.analysis.clarifications.length > 0) {
       setNotice("Review the prepared prompt, resolve any clarification, and confirm it before requesting handoff approval.");
       return;
     }
@@ -662,7 +668,7 @@ export default function App() {
       setNotice("Prepare a clear request and resolve its clarifications before copying.");
       return;
     }
-    if (!promptReviewConfirmed) {
+    if (!promptReviewConfirmedRef.current) {
       setNotice("Review the prepared prompt and confirm that it preserves your request before copying.");
       return;
     }
@@ -784,7 +790,7 @@ export default function App() {
             }}
           />}
           {preparedPrompt.analysis.clarifications.length === 0 && preparedPrompt.analysis.isActionable && preparedPrompt.fidelity.passed && <label className="prompt-review-confirm">
-            <input type="checkbox" checked={promptReviewConfirmed} onChange={(event) => setPromptReviewConfirmed(event.target.checked)} />
+            <input type="checkbox" checked={promptReviewConfirmed} onChange={(event) => { promptReviewConfirmedRef.current = event.target.checked; setPromptReviewConfirmed(event.target.checked); }} />
             <span>I reviewed this prompt and confirm it still reflects my original request, including its constraints and exclusions.</span>
           </label>}
           <div className="input-panel-bottom">
