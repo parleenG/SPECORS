@@ -757,7 +757,7 @@ export default function App() {
             <button className="pill-mic" onClick={toggleCapture} disabled={voiceState === "thinking"} aria-label={voiceState === "listening" ? "End capture and transcribe" : "Start local voice capture"}><Icon name={voiceState === "listening" ? "check" : "mic"} size={19}/></button>
           </div>
           <div className="stage-caption"><span className="caption-line"/><span>{stateLabel}</span><span className="caption-line"/></div>
-          <div className="preview-disclaimer">Offline transcription · a short pause asks for approval; it never submits</div>
+          <div className="preview-disclaimer">A pause completes transcription. Review your prompt before any handoff; nothing is submitted automatically.</div>
         </div>
 
         {isTauri() && <div className="speech-model-panel">
