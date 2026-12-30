@@ -77,6 +77,25 @@ describe("preparePrompt", () => {
     expect(result.prompt).toContain("Do not introduce requirements that are not stated above.");
   });
 
+  it("turns a broad open-world game objective into useful instructions without re-asking stated features", () => {
+    const source = "Help me make a AAA game open world hyper realistic 3d photo realistic, realistic weather visuals physics, 3d, multiverse aliens rare items in the map super rare items which will help in Building things in the app";
+    const result = preparePrompt(source);
+
+    expect(result.analysis.isActionable).toBe(true);
+    expect(result.analysis.clarifications).toHaveLength(0);
+    expect(result.prompt).toContain("Primary objective:");
+    expect(result.prompt).toContain("open world");
+    expect(result.prompt).toContain("realistic weather");
+    expect(result.prompt).toContain("multiverse");
+    expect(result.prompt).toContain("aliens");
+    expect(result.prompt).toContain("super rare items");
+    expect(result.prompt).toContain("Do not ask the user to repeat, confirm, or choose something they have already specified.");
+    expect(result.prompt).toContain("Inspect the existing project and its established stack");
+    expect(result.prompt).toContain("Ask one concise, specific question only when a genuinely material decision remains unresolved");
+    expect(result.prompt).not.toContain("If a material detail is unclear, ask before making assumptions.");
+    expect(result.fidelity.passed).toBe(true);
+  });
+
   it("does not silently claim ambiguous requests are ready", () => {
     const result = preparePrompt("Fix it.");
     expect(result.analysis.isActionable).toBe(false);
