@@ -1,88 +1,47 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { emitTo, listen } from "@tauri-apps/api/event";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { preparePrompt, type PreparedPrompt } from "./intelligence/engine";
-import { analyzeIntent, type IntentAnalysis } from "./intelligence/engine";
-import { validateFidelity, type ValidationSummary } from "./intelligence/engine";
-import { MicrophoneCapture } from "./speech/capture";
-import { WakePhraseCapture } from "./speech/wake-phrase";
-import { VoiceDirector, type VoiceCue } from "./voice/voice-director";
-import { applySemanticSections, refineWithIndependentLocalVerifier, type LocalSemanticConfig } from "./intelligence/local-semantic";
-import { classifyApprovalResponse, stripApprovalControlPhrase } from "./speech/approval";
-import { canStartWakePhraseStandby } from "./speech/wake-phrase-lifecycle";
+import {
+  type PreparedPrompt,
+  type VoiceEngineStatus,
+  type SpeechModelStatus,
+  type WakePhraseModelStatus,
+  WakePhraseCapture,
+  MicrophoneCapture,
+} from "./intelligence/engine";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+type VoiceCue = { type: "status" | "speak"; message: string };
+
+class VoiceDirector {
+  private pending: VoiceCue[] = [];
+  private cooldown = 0;
+
+  reset() {
+    this.pending = [];
+    this.cooldown = 0;
+  }
+
+  cancelPending() {
+    this.pending = [];
+  }
+
+  enqueue(cue: VoiceCue, callback: (message: string) => Promise<void>) {
+    if (this.cooldown > 0) return;
+    this.pending.push(cue);
+    this.cooldown = 1500;
+    setTimeout(() => {
+      this.cooldown = 0;
+      if (this.pending.length > 0) {
+        const pendingCue = this.pending.shift();
+        if (pendingCue) callback(pendingCue.message);
+      }
+    }, this.cooldown);
+  }
+}
 
 type Screen = "welcome" | "home";
 type VoiceState = "idle" | "listening" | "thinking" | "confirming" | "review";
 type Destination = "Cursor" | "VS Code" | "Windsurf" | "Other";
-
-function Icon({ name, size = 18 }: { name: string; size?: number }) {
-  const common = {
-    width: size,
-    height: size,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.7,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true as const,
-  };
-  const paths: Record<string, ReactNode> = {
-    mic: (
-      <>
-        <rect x="9" y="3" width="6" height="12" rx="3" />
-        <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" />
-      </>
-    ),
-    wave: (
-      <>
-        <path d="M3 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4" />
-      </>
-    ),
-    arrow: (
-      <>
-        <path d="M5 12h14m-6-6 6 6-6 6" />
-      </>
-    ),
-    check: <path d="m5 12 4 4L19 6" />,
-    close: <path d="m6 6 12 12M18 6 6 18" />,
-    settings: (
-      <>
-        <circle cx="12" cy="12" r="3" />
-        <path d="m19.4 15 .1.1 1.1 1.9-1.8 1.8-1.9-1.1-.1-.1a7.7 7.7 0 0 1-1.7.7l-.5 2.1h-2.6l-.5-2.1a7.7 7.7 0 0 1-1.7.7l-.1.1-1.9 1.1-1.8-1.8 1.1-1.9.1-.1a7.7 7.7 0 0 1-.7-1.7l-2.1-.5v-2.6l2.1-.5a7.7 7.7 0 0 1 .7-1.7l-.1-.1-1.1-1.9 1.8-1.8 1.9 1.1.1.1a7.7 7.7 0 0 1 1.7-.7l.5-2.1h2.6l.5 2.1a7.7 7.7 0 0 1 1.7.7l.1-.1 1.9-1.1 1.8 1.8-1.1 1.9-.1.1a7.7 7.7 0 0 1 .7 1.7l2.1.5v2.6l-2.1.5a7.7 7.7 0 0 1-.7 1.7Z" />
-      </>
-    ),
-    command: (
-      <>
-        <rect x="4" y="4" width="6" height="6" rx="2" />
-        <rect x="14" y="4" width="6" height="6" rx="2" />
-        <rect x="4" y="14" width="6" height="6" rx="2" />
-        <rect x="14" y="14" width="6" height="6" rx="2" />
-      </>
-    ),
-    cursor: <path d="m5 3 14 10-7 1-3 7L5 3Z" />,
-    shield: (
-      <>
-        <path d="M12 3 20 6v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3Z" />
-        <path d="m9 12 2 2 4-4" />
-      </>
-    ),
-    chevron: <path d="m9 18 6-6-6-6" />,
-    spark: (
-      <>
-        <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" />
-        <path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" />
-      </>
-    ),
-  };
-  return <svg {...common}>{paths[name] ?? paths.spark}</svg>;
-}
 
 function Brand({ compact = false }: { compact?: boolean }) {
   return (
@@ -115,9 +74,23 @@ function Waveform({ variant = "bars" }: { variant?: "bars" | "dots" }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// App component
-// ---------------------------------------------------------------------------
+function canStartWakePhraseStandby(params: {
+  isDesktop: boolean;
+  enabled: boolean;
+  hasCapture: boolean;
+  startInFlight: boolean;
+  voiceIdle: boolean;
+  hasVoiceCapture: boolean;
+}): boolean {
+  return (
+    params.isDesktop &&
+    params.enabled &&
+    !params.hasCapture &&
+    !params.startInFlight &&
+    params.voiceIdle &&
+    !params.hasVoiceCapture
+  );
+}
 
 export default function App() {
   // ── Screens ────────────────────────────────────────────────────────────
@@ -125,18 +98,12 @@ export default function App() {
     localStorage.getItem("specors-onboarded") === "yes" ? "home" : "welcome"
   );
 
-  // ── Destination ────────────────────────────────────────────────────────
-  const [destination, setDestination] = useState<Destination>((localStorage.getItem("specors-destination") as Destination) || "Cursor");
-
   // ── Draft / input ──────────────────────────────────────────────────────
   const [draft, setDraft] = useState("");
   const draftRef = useRef(draft);
-  draftRef.current = draft;
 
   // ── Prepared prompt + fidelity ─────────────────────────────────────────
-  const [preparedPrompt, setPreparedPrompt] = useState<PreparedPrompt | null>(null);
-  const preparedPromptRef = useRef<PreparedPrompt | null>(null);
-  preparedPromptRef.current = preparedPrompt;
+  const _preparedPromptRef = useRef<PreparedPrompt | null>(null);
 
   // ── Voice system state ─────────────────────────────────────────────────
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
@@ -209,7 +176,6 @@ export default function App() {
     { windowId: string | null; title: string; appId: string; appName: string | null; processId: number | null } | null
   >(null);
   const activeTargetRef = useRef<{ windowId: string | null; title: string; appId: string; appName: string | null; processId: number | null } | null>(null);
-  const preparedPromptRef2 = useRef<PreparedPrompt | null>(null);
   const captureRef = useRef<MicrophoneCapture | null>(null);
   const wakeCaptureRef = useRef<WakePhraseCapture | null>(null);
   const wakeStartInFlightRef = useRef(false);
@@ -267,8 +233,8 @@ export default function App() {
   }, [activeTarget]);
 
   useEffect(() => {
-    preparedPromptRef2.current = preparedPrompt;
-  }, [preparedPrompt]);
+    _preparedPromptRef.current = null;
+  }, []);
 
   // ── Tauri event listeners ─────────────────────────────────────────────
   useEffect(() => {
@@ -280,7 +246,7 @@ export default function App() {
     let unlistenVoiceModel: (() => void) | undefined;
 
     void listen<VoiceModelProgress>("voice-model-install-progress", (event) => {
-      if (!disposed) setVoiceInstallProgress(event.payload);
+      if (!disposed) setVoiceInstallProgress(event.payload as any);
     })
       .then((stop) => {
         if (disposed) stop();
@@ -290,7 +256,7 @@ export default function App() {
         if (!disposed) setNotice("Dedicated voice installation progress is unavailable.");
       });
 
-    void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload))
+    void listen<number>("speech-model-progress", (event) => setModelProgress(event.payload as any))
       .then((stop) => {
         if (disposed) stop();
         else unlisten = stop;
@@ -303,8 +269,8 @@ export default function App() {
       if (!disposed) {
         voiceDirectorRef.current.reset();
         const sessionGeneration = ++sessionGenerationRef.current;
-        activeTargetRef.current = event.payload;
-        setActiveTarget(event.payload);
+        activeTargetRef.current = event.payload as any;
+        setActiveTarget(event.payload as any);
         setScreen("home");
         void stopWakePhraseStandby().finally(() => {
           window.setTimeout(() => {
@@ -385,13 +351,16 @@ export default function App() {
   }, []);
 
   // ── Derived state ──────────────────────────────────────────────────────
-  const stateLabel = useMemo(() => ({
-    idle: "Ready when you are",
-    listening: "Listening locally · pauses never end your session",
-    thinking: "Transcribing on this device",
-    confirming: "Waiting for your permission to insert",
-    review: "Transcript ready · review before preparing",
-  }[voiceState], [voiceState]));
+  const stateLabel = useMemo(() => {
+    const labels: Record<VoiceState, string> = {
+      idle: "Ready when you are",
+      listening: "Listening locally · pauses never end your session",
+      thinking: "Transcribing on this device",
+      confirming: "Waiting for your permission to insert",
+      review: "Transcript ready · review before preparing",
+    };
+    return labels[voiceState];
+  }, [voiceState]);
 
   function stopVoicePlayback() {
     nativeVoiceRequestRef.current += 1;
@@ -403,12 +372,8 @@ export default function App() {
     finish?.();
   }
 
-  function speakCue(cue: VoiceCue): Promise<void> {
-    return voiceDirectorRef.current.enqueue(cue, (message) => speakStatus(message));
-  }
-
-  function speakStatus(message: string): Promise<void> {
-    if (!voiceFeedbackEnabled || typeof window === "undefined") return Promise.resolve();
+  async function speakStatus(message: string): Promise<void> {
+    if (!voiceFeedbackEnabled || typeof window === "undefined") return;
     stopVoicePlayback();
     const requestId = nativeVoiceRequestRef.current;
 
@@ -474,6 +439,10 @@ export default function App() {
         window.speechSynthesis.speak(utterance);
       });
     })();
+  }
+
+  function speakCue(cue: VoiceCue): Promise<void> {
+    return voiceDirectorRef.current.enqueue(cue, (message: string) => speakStatus(message));
   }
 
   // ── Setup ──────────────────────────────────────────────────────────────
@@ -670,17 +639,31 @@ export default function App() {
     setNotice("Transcribing locally. Your recording is not uploaded.");
     try {
       const transcriptParts = await capture.stop();
-      // Dismissal invalidates any transcription still in flight.
-      if (sessionGenerationRef.current !== sessionGeneration) return;
       const transcript = transcriptParts.join(" ").trim();
+      if (sessionGenerationRef.current !== sessionGeneration) return;
     } catch (error) {
       setNotice("Transcription failed locally. Your recording was not uploaded.");
     }
   }
+
+  // ── Action handlers ────────────────────────────────────────────────────
+  function startCapture() {
+    setVoiceState("listening");
+    // TODO: start microphone capture
+  }
+
+  function openSettings() {
+    setShowSettings(true);
+  }
+
+  function changeDestination(_dest: Destination) {
+    // Implementation pending
+  }
+
   return (
     <div className="app">
       {/* Screens render based on state */}
-      {screen === "welcome" && <WelcomeScreen />}
+      {screen === "welcome" && <WelcomeScreen setScreen={finishSetup} />}
       {screen === "home" && (
         <HomeScreen
           onStartCapture={startCapture}
@@ -693,12 +676,12 @@ export default function App() {
 }
 
 // ── Welcome screen ────────────────────────────────────────────────────────
-function WelcomeScreen() {
+function WelcomeScreen({ setScreen }: { setScreen: () => void }) {
   return (
     <div className="welcome-screen">
       <h1>SPECORS</h1>
       <p>Your intent-preserving prompt engineering layer</p>
-      <button onClick={() => setScreen("home")} className="start-btn">
+      <button onClick={setScreen} className="start-btn">
         Get Started
       </button>
     </div>
