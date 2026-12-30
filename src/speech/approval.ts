@@ -12,3 +12,18 @@ export function stripApprovalControlPhrase(transcript: string): string {
     .replace(/^\s*(no|not yet|wait|hold on|keep listening|continue|not now|don't|do not)(?:\s+please)?[\s,!.:-]*/i, "")
     .trim();
 }
+
+export interface HandoffReadiness {
+  reviewConfirmed: boolean;
+  fidelityPassed: boolean;
+  actionable: boolean;
+  clarificationCount: number;
+}
+
+/** A handoff is allowed only after a human review and a clean intent check. */
+export function canRequestHandoff(readiness: HandoffReadiness): boolean {
+  return readiness.reviewConfirmed
+    && readiness.fidelityPassed
+    && readiness.actionable
+    && readiness.clarificationCount === 0;
+}
