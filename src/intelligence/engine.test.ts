@@ -85,15 +85,15 @@ describe("preparePrompt", () => {
 
     expect(result.analysis.isActionable).toBe(true);
     expect(result.analysis.clarifications).toHaveLength(0);
-    expect(result.prompt).toContain("Primary objective:");
+    expect(result.prompt).toContain("Core objective:");
     expect(result.prompt).toContain("open world");
     expect(result.prompt).toContain("realistic weather");
     expect(result.prompt).toContain("multiverse");
     expect(result.prompt).toContain("aliens");
     expect(result.prompt).toContain("super rare items");
-    expect(result.prompt).toContain("Do not ask the user to repeat, confirm, or choose something they have already specified.");
-    expect(result.prompt).toContain("Inspect the existing project and its established stack");
-    expect(result.prompt).toContain("Ask one concise, specific question only when a genuinely material decision remains unresolved");
+    expect(result.prompt).toContain("Never ask the user to repeat information already provided.");
+    expect(result.prompt).toContain("Inspect the existing project and infer routine implementation choices from its code and conventions.");
+    expect(result.prompt).toContain("Ask at most one focused question only for a consequential unresolved decision.");
     expect(result.prompt).not.toContain("If a material detail is unclear, ask before making assumptions.");
     expect(result.fidelity.passed).toBe(true);
   });
