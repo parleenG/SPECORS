@@ -626,6 +626,9 @@ export default function App() {
       destination: targetName,
       targetAvailable: Boolean(target),
     };
+    setNotice(target
+      ? `Review complete. Say “yes” to type the approved prompt into the focused ${targetName} window, or “not yet” to continue speaking. SPECORS will not press Send.`
+      : "Review complete. No external target is verified. Say “yes” to copy the prepared prompt, or “not yet” to continue speaking.");
     captureModeRef.current = "approval";
     voiceStateRef.current = "confirming";
     setVoiceState("confirming");
