@@ -32,7 +32,7 @@ export interface Exclusion {
   id: string;
   description: string;
   sourceSpans: TextSpan[];
-  type: 'technology' | 'feature' | 'pattern' | 'approach' | 'dependency';
+  type: 'technology' | 'feature' | 'pattern' | 'approach' | 'dependency' | 'other';
   explicit: boolean;
 }
 
