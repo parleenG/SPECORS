@@ -139,6 +139,31 @@ describe("preparePrompt", () => {
     expect(result.analysis.isActionable).toBe(false);
     expect(result.analysis.clarifications.length).toBeGreaterThan(0);
   });
+
+  it("includes every extracted source clause in a traceable requirement ledger", () => {
+    const source = "Create a dashboard. Keep the current navigation. Do not add social login.";
+    const result = preparePrompt(source);
+    const ledger = result.prompt.split("Requirement ledger (mandatory source traceability):")[1]
+      .split("Original request (source of truth")[0];
+
+    expect(ledger).toContain("[R1 | goal] Create a dashboard.");
+    expect(ledger).toContain("[R2 | constraint] Keep the current navigation.");
+    expect(ledger).toContain("[R3 | exclusion] Do not add social login.");
+    expect(result.analysis.requirements.every((requirement) => ledger.includes(requirement.id))).toBe(true);
+  });
+
+  it("keeps requirements omitted by a domain-specific summary visible to the receiving coding assistant", () => {
+    const source = "Build an open-world game with realistic weather, alien factions, accessibility options, and no online-only requirement.";
+    const result = preparePrompt(source);
+    const ledger = result.prompt.split("Requirement ledger (mandatory source traceability):")[1]
+      .split("Original request (source of truth")[0];
+
+    for (const requirement of result.analysis.requirements) {
+      expect(ledger).toContain("[" + requirement.id + " | " + requirement.kind + "]");
+      expect(ledger).toContain(requirement.text);
+    }
+    expect(result.prompt).toContain("The structured brief is an interpretation aid, not a replacement for the ledger.");
+  });
 });
 
 describe("validateFidelity", () => {
